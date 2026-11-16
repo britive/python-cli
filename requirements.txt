@@ -1,6 +1,6 @@
 beautifulsoup4
-boto3
-britive>=4.8.0b0,<5.0
+boto3>=1.41.0
+britive>=4.8.0,<5.0
 certifi
 charset-normalizer
 click>=8.1.7
@@ -15,8 +15,8 @@ pyjwt
 pytest
 python-dateutil
 PyYAML
-requests
+requests>=2.33.0
 tabulate
 toml
 twine
-urllib3
+urllib3>=2.8.0

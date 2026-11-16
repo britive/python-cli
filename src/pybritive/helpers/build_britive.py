@@ -16,7 +16,14 @@ class Common:
 def should_set_output_format(ctx: Context) -> bool:
     parent_command = ctx.parent.command.name
     command = ctx.command.name
-    return not ((parent_command in ['configure', 'clear']) or (parent_command == 'cache' and command in ['clear']))
+    return not (
+        (parent_command in ['configure', 'clear'])
+        or (parent_command == 'cache' and command in ['clear'])
+        or (
+            parent_command == 'tokens'
+            and (command == 'revoke' or (command == 'create' and ctx.params.get('mode') is not None))
+        )
+    )
 
 
 # this wrapper exists to centralize all "common" CLI options (options that exist for all commands)

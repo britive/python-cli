@@ -6,7 +6,7 @@ Full Britive documentation is available here: [docs.britive.com](https://docs.br
 
 ## Requirements
 
-* Python 3.10 or higher
+* Python 3.11 through 3.15
 * Active Britive tenant (or nothing is really going to work)
 
 ## Installation
@@ -453,6 +453,71 @@ string.
 
 This holds true for names of secrets and any other free form text that may be submitted via the CLI. Ensure you are
 escaping all required characters based on the shell you are using.
+
+## Temporary bearer tokens
+
+An authenticated identity with `securityadmin.temptoken.create` can create a temporary token:
+
+```sh
+pybritive tokens create --duration-seconds 900 --format json --silent
+```
+
+The response contains `accessToken` and `expiresOn`. Omitting the duration uses the tenant default.
+The tenant maximum applies, with a platform limit of 86400 seconds. A temporary token cannot create another
+temporary token. Generated tokens are not saved as CLI login credentials.
+
+### Token output modes
+
+Without `--mode`, creation uses the existing `--format` option or configured display format.
+Use `--mode/-m` for scripting:
+
+| Mode | Output |
+| --- | --- |
+| `json` | Full response with `accessToken` and `expiresOn`. |
+| `text` | Only the token value, followed by a newline. |
+| `env` | Shell assignments, using Command Prompt syntax on Windows and POSIX syntax elsewhere. |
+| `env-nix` | POSIX shell exports. |
+| `env-winps` | PowerShell environment assignments. |
+| `env-wincmd` | Command Prompt environment assignments. |
+
+Environment modes set `BRITIVE_API_TOKEN` and the resolved `BRITIVE_TENANT`, not a local tenant alias.
+They only print commands. Evaluate the output to change your current shell:
+
+```sh
+token="$(pybritive tokens create --duration-seconds 900 --mode text)"
+
+# POSIX shell. Check creation succeeded before evaluating the assignments.
+assignments="$(pybritive tokens create --mode env-nix)" && eval "$assignments"
+```
+
+An explicit mode bypasses configured display formats and cannot be combined with `--format`.
+Authentication messages and banners go to stderr when a mode is supplied. `--silent` suppresses those messages,
+but still prints the requested token output. Command Prompt mode rejects values that cannot be safely quoted.
+Do not log or share token output.
+
+Evaluating environment assignments replaces the shell's `BRITIVE_API_TOKEN`. Subsequent commands use that temporary
+token, which cannot mint another token. Keep or restore your original authentication context if you need to create
+another one.
+
+### Revoke a token
+
+Revocation takes the token's value, not a token ID. Prefer a file or stdin to avoid putting secrets in shell history:
+
+```sh
+pybritive tokens revoke --token-file /secure/path/temporary-token.txt --tenant example
+
+printf '%s' "$token" | pybritive tokens revoke --token-file - --tenant example
+```
+
+Supply exactly one of `TOKEN_VALUE` or `--token-file`. The supplied token authenticates its own revocation, so
+no separate login is required. Revocation does not change stored credentials or use `BRITIVE_API_TOKEN` as an implicit
+target. If revoking the token currently exported in your shell, restore or unset that variable afterwards.
+
+The token may still work for about a minute after `pybritive tokens revoke` succeeds.
+Use `--silent` to suppress the notice on stderr.
+
+Temporary-token listing and metadata retrieval remain unavailable. `tokens list` and `tokens get` report that
+they are not yet implemented.
 
 ## `api` Command - Use the Britive Python SDK via the CLI
 

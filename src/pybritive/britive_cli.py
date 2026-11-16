@@ -19,6 +19,7 @@ from britive.britive import Britive
 from britive.helpers.utils import parse_tenant
 from colored import Fore, Style
 from jwt.exceptions import PyJWTError
+from requests.exceptions import RequestException
 from tabulate import tabulate
 
 from . import __version__
@@ -28,6 +29,7 @@ from .helpers.checkout_lock import CheckoutLock
 from .helpers.config import ConfigManager
 from .helpers.credentials import EncryptedFileCredentialManager, FileCredentialManager
 from .helpers.split import profile_split
+from .helpers.token_output import render_temp_token
 
 default_table_format = 'fancy_grid'
 debug_enabled = os.getenv('PYBRITIVE_DEBUG')
@@ -315,9 +317,17 @@ class BritiveCli:
             output += f' (alias: {alias})'
         self.print(output, ignore_silent=True)
 
-    def create_temp_token(self, duration_seconds: Optional[int] = None):
-        self.login()
+    def create_temp_token(self, duration_seconds: Optional[int] = None, mode: Optional[str] = None):
+        if mode is not None:
+            # Authentication progress and tenant banners must not contaminate token or shell output.
+            with contextlib.redirect_stdout(sys.stderr):
+                self.login()
+        else:
+            self.login()
         token = self.b.security.temp_tokens.create(duration_seconds=duration_seconds)
+        if mode is not None:
+            click.echo(render_temp_token(token=token, tenant=self.tenant_name, mode=mode))
+            return
         output = [token] if self.output_format in ['csv', 'list'] else token
         self.print(output, ignore_silent=True)
 
@@ -334,9 +344,28 @@ class BritiveCli:
         output = [token] if self.output_format in ['csv', 'list'] else token
         self.print(output, ignore_silent=True)
 
-    def revoke_temp_token(self, token_id: str):
-        self.login()
-        self.b.security.temp_tokens.revoke(token_id=token_id)
+    def revoke_temp_token(self, token: str):
+        if (
+            not isinstance(token, str)
+            or not token
+            or not token.isascii()
+            or not token.isprintable()
+            or any(character.isspace() for character in token)
+        ):
+            raise click.BadParameter(
+                'Provide a non-empty token value without whitespace or control characters.', param_hint='TOKEN_VALUE'
+            )
+        tenant = self.config.get_tenant()['name']
+        client = Britive(tenant=tenant, token=token, query_features=False)
+        try:
+            if self.config.global_ca_bundle:
+                client.session.verify = self.config.global_ca_bundle
+            client.security.temp_tokens.revoke(token=token)
+        except (exceptions.BritiveException, RequestException, ValueError) as error:
+            message = str(error).replace(token, '[REDACTED]')
+            raise click.ClickException(f'Could not revoke temporary token: {message}') from None
+        finally:
+            client.session.close()
 
     def list_secrets(self, search_text: Optional[str] = None):
         self.login()

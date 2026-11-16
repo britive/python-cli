@@ -4,6 +4,8 @@
 
 ## Installation
 
+Python 3.11 through 3.15 is supported.
+
 `pybritive` will be installed via the Python package installer, `pip`.
 
 ```sh
