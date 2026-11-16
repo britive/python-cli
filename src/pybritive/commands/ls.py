@@ -28,10 +28,68 @@ def approvals(ctx, output_format, tenant, token, silent, passphrase, federation_
 
 @ls.command()
 @build_britive
+@britive_options(names='search_text,filter_text,page,size,format,tenant,token,silent,passphrase,federation_provider')
+def devices(
+    ctx,
+    search_text,
+    filter_text,
+    page,
+    size,
+    output_format,
+    tenant,
+    token,
+    silent,
+    passphrase,
+    federation_provider,
+):
+    """List one API page of accessible device/profile combinations.
+
+    Use --page and --size to select a page. JSON and YAML preserve paging details; other formats show data rows.
+    Device IDs and profile papIds can be supplied to devices checkout and devices request.
+    """
+    ctx.obj.britive.device_operation(
+        'list',
+        search_text=search_text,
+        filter_text=filter_text,
+        page=page,
+        size=size,
+    )
+
+
+@ls.command()
+@build_britive
 @britive_options(names='search_text,format,tenant,token,silent,passphrase,federation_provider')
 def environments(ctx, search_text, output_format, tenant, token, silent, passphrase, federation_provider):
     """List environments for the currently authenticated identity."""
     ctx.obj.britive.list_environments(search_text=search_text)
+
+
+@ls.command()
+@build_britive
+@britive_options(
+    names='search_text,filter_text,page,size,sort,format,tenant,token,silent,passphrase,federation_provider'
+)
+def managed_tags(
+    ctx,
+    search_text,
+    filter_text,
+    page,
+    size,
+    sort,
+    output_format,
+    tenant,
+    token,
+    silent,
+    passphrase,
+    federation_provider,
+):
+    """List tags you own. Omit paging for all matches, or supply both --page and --size.
+
+    JSON and YAML preserve the API summary. Other formats show data rows. Sorting is applied when paging.
+    """
+    ctx.obj.britive.managed_tag_operation(
+        'list', search_text=search_text, filter_text=filter_text, page=page, size=size, sort=sort
+    )
 
 
 @ls.command()

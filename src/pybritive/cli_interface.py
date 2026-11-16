@@ -10,9 +10,11 @@ from pybritive.commands.checkin import checkin as command_checkin
 from pybritive.commands.checkout import checkout as command_checkout
 from pybritive.commands.clear import clear as group_clear
 from pybritive.commands.configure import configure as group_configure
+from pybritive.commands.devices import devices as group_devices
 from pybritive.commands.login import login as command_login
 from pybritive.commands.logout import logout as command_logout
 from pybritive.commands.ls import ls as group_ls
+from pybritive.commands.managed_tags import managed_tags as group_managed_tags
 from pybritive.commands.request import request as group_request
 from pybritive.commands.secret import secret as group_secret
 from pybritive.commands.ssh import ssh as group_ssh
@@ -57,6 +59,8 @@ cli.add_command(command_api)
 cli.add_command(group_ssh)
 cli.add_command(group_aws)
 cli.add_command(group_tokens)
+cli.add_command(group_devices)
+cli.add_command(group_managed_tags)
 
 
 if __name__ == '__main__':

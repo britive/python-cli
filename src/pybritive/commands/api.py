@@ -26,8 +26,8 @@ def api(ctx, query, output_format, tenant, token, silent, passphrase, federation
     of the API call being performed.
 
     The authenticated identity must have the appropriate permissions to perform the actions being requested.
-    General end users of Britive will not have these permissions. This call (and the larger SDK) is generally
-    meant for administrative functionality.
+    Administrative methods require administrative permissions. Self-service methods such as my_devices and
+    my_managed_tags expose the operations available to the authenticated identity or tag owner.
 
     Example of use:
 

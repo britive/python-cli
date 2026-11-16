@@ -454,6 +454,100 @@ string.
 This holds true for names of secrets and any other free form text that may be submitted via the CLI. Ensure you are
 escaping all required characters based on the shell you are using.
 
+## Device access
+
+Device checkout runs grant scripts on the target device. Check-in runs the corresponding revoke scripts.
+These commands do not open an SSH session, return cloud credentials, or use the cloud credential cache.
+
+List device/profile combinations available to your authenticated identity:
+
+```sh
+pybritive ls devices --search-text workstation --page 0 --size 20 --format json --silent
+```
+
+Device listing returns **one API page**, including when paging arguments are omitted.
+JSON and YAML retain the `data` list and paging metadata. Table, CSV and list formats show records under `data`;
+a paging notice is printed to stderr when more results exist, unless `--silent` is supplied.
+Use `deviceId` and profile `papId` from the listing as the explicit operation targets.
+
+```sh
+pybritive devices checkout --device-id DEVICE_ID --profile-id PROFILE_ID --justification "Maintenance"
+
+# If approval is required, submit a request. This returns without waiting for a decision.
+pybritive devices request --device-id DEVICE_ID --profile-id PROFILE_ID --justification "Maintenance"
+
+# After approval, run devices checkout again. Keep the transaction details returned by the API.
+pybritive devices checkin TRANSACTION_ID
+
+# Withdraw a pending request.
+pybritive devices withdraw --device-id DEVICE_ID --profile-id PROFILE_ID
+```
+
+Checkout supports `--otp`, `--ticket-id` and `--ticket-type`. Device approval requests require a non-empty
+`--justification` and require ticket ID and type together when either is provided.
+Checkout does not automatically request approval, poll request status, or wait for a decision.
+The API response is printed without interpreting it as cloud credentials.
+
+Successful device grant/revoke execution must be validated on a disposable device before release.
+
+## Managed tags
+
+Tag owners can manage membership through self-service APIs without administrative identity lookups.
+Ownership may be direct or inherited through an owner tag. The API rejects non-owners.
+
+```sh
+pybritive ls managed-tags --search-text engineering
+pybritive managed-tags members TAG_ID
+pybritive managed-tags available-members TAG_ID
+pybritive managed-tags add-member TAG_ID USER_ID
+pybritive managed-tags remove-member TAG_ID USER_ID
+```
+
+Tag and member listings return all matches when paging is omitted. Supply **both** `--page` and `--size` for one
+page. These listings also accept `--filter-text`, `--search-text` and `--sort`. Sorting is applied when paging.
+JSON and YAML retain the API summary; table, CSV and list formats show the records under `data`.
+
+### Attribute-based membership
+
+```sh
+pybritive managed-tags attributes
+pybritive managed-tags criteria get TAG_ID
+pybritive managed-tags matched-members TAG_ID
+pybritive managed-tags criteria add TAG_ID --file criteria.json
+pybritive managed-tags criteria replace TAG_ID --file criteria.json
+```
+
+Criteria files contain a JSON array of objects with `attributeId`, `operator` and `value`:
+
+```json
+[
+  {"attributeId": "ATTRIBUTE_ID", "operator": "is", "value": "Engineering"}
+]
+```
+
+Use `--file -` to read JSON from stdin. `add` adds criteria, but `replace` replaces the **complete criteria list**.
+Include existing criterion `id` fields when updating them; omitted criteria are removed.
+An empty array is rejected so clearing cannot happen accidentally through a replacement file.
+
+To remove every criterion, use the explicit, confirmed operation:
+
+```sh
+pybritive managed-tags criteria clear TAG_ID
+# For automation, confirm explicitly:
+pybritive managed-tags criteria clear TAG_ID --yes
+```
+
+### Request-granted membership
+
+```sh
+pybritive managed-tags requested-memberships TAG_ID
+pybritive managed-tags remove-requested-membership TAG_ID USER_ID
+```
+
+These are memberships **already granted** through access requests, not pending approvals.
+Removing a requested membership removes the user from the tag if that request was their only path to membership.
+Use disposable tags and users to validate membership changes; live requested-membership removal remains a release check.
+
 ## Temporary bearer tokens
 
 An authenticated identity with `securityadmin.temptoken.create` can create a temporary token:
@@ -532,8 +626,8 @@ It is left up to the caller to provide the proper `method` and `parameters` base
 of the API call being performed. Examples will follow which explain how to do this.
 
 The authenticated identity must have the appropriate permissions to perform the actions being requested.
-General end users of Britive will not have these permissions. This call (and the larger SDK) is generally
-meant for administrative functionality.
+Administrative methods require administrative permissions. Self-service methods such as `my_devices` and
+`my_managed_tags` expose the operations available to the authenticated identity or tag owner.
 
 ### `api` examples
 

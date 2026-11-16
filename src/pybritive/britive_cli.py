@@ -16,6 +16,7 @@ import jwt
 import yaml
 from britive import exceptions
 from britive.britive import Britive
+from britive.exceptions.badrequest import ProfileApprovalRequiredError
 from britive.helpers.utils import parse_tenant
 from colored import Fore, Style
 from jwt.exceptions import PyJWTError
@@ -28,6 +29,7 @@ from .helpers.cache import Cache
 from .helpers.checkout_lock import CheckoutLock
 from .helpers.config import ConfigManager
 from .helpers.credentials import EncryptedFileCredentialManager, FileCredentialManager
+from .helpers.sdk_output import print_sdk_response
 from .helpers.split import profile_split
 from .helpers.token_output import render_temp_token
 
@@ -366,6 +368,47 @@ class BritiveCli:
             raise click.ClickException(f'Could not revoke temporary token: {message}') from None
         finally:
             client.session.close()
+
+    def device_operation(self, operation: str, **parameters):
+        self.login()
+        try:
+            response = getattr(self.b.my_devices, operation)(**parameters)
+        except exceptions.ApprovalRequiredButNoJustificationProvided as error:
+            raise click.ClickException(
+                'A justification is required. Supply --justification; if approval is required, use devices request.'
+            ) from error
+        except ProfileApprovalRequiredError as error:
+            raise click.ClickException(
+                'Approval is required. Use devices request, then run devices checkout after approval.'
+            ) from error
+        except exceptions.StepUpAuthRequiredButNotProvided as error:
+            raise click.ClickException('Step-up authentication is required. Supply --otp.') from error
+        except exceptions.StepUpAuthFailed as error:
+            raise click.ClickException('Step-up authentication failed. Check the OTP and try again.') from error
+        except exceptions.ProfileCheckoutAlreadyApproved as error:
+            raise click.ClickException(
+                'The device profile checkout is already approved. Run devices checkout.'
+            ) from error
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
+        print_sdk_response(self, response, records_key='data' if operation == 'list' else None)
+
+    def managed_tag_operation(self, operation: str, **parameters):
+        summary_operations = [
+            'list',
+            'list_members',
+            'list_available_members',
+            'list_matched_members',
+            'list_requested_memberships',
+        ]
+        if operation in summary_operations and (parameters.get('page') is None) != (parameters.get('size') is None):
+            raise click.UsageError('--page and --size must be supplied together for managed tags.')
+        self.login()
+        try:
+            response = getattr(self.b.my_managed_tags, operation)(**parameters)
+        except (exceptions.BritiveException, ValueError) as error:
+            raise click.ClickException(str(error)) from error
+        print_sdk_response(self, response, records_key='data' if operation in summary_operations else None)
 
     def list_secrets(self, search_text: Optional[str] = None):
         self.login()

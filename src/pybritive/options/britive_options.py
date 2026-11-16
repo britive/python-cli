@@ -18,6 +18,7 @@ from pybritive.options.file import option as file
 from pybritive.options.force_renew import option as force_renew
 from pybritive.options.gcloud_key_file import option as gcloud_key_file
 from pybritive.options.justification import option as justification
+from pybritive.options.listing import filter_text, page, size, sort
 from pybritive.options.maxpolltime import option as maxpolltime
 from pybritive.options.mode import option as mode
 from pybritive.options.otp import option as otp
@@ -55,6 +56,7 @@ options_map = {
     'extend': extend,
     'federation_provider': federation_provider,
     'file': file,
+    'filter_text': filter_text,
     'force_renew': force_renew,
     'format': output_format,
     'gcloud_key_file': gcloud_key_file,
@@ -63,11 +65,14 @@ options_map = {
     'mode': mode,
     'otp': otp,
     'output_format': output_format,
+    'page': page,
     'passphrase': passphrase,
     'profile_type': profile_type,
     'query': query,
     'search_text': search_text,
     'silent': silent,
+    'size': size,
+    'sort': sort,
     'ssh_hostname': ssh_hostname,
     'ssh_key_source': ssh_key_source,
     'ssh_port': ssh_port,
