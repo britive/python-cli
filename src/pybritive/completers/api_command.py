@@ -23,22 +23,12 @@ def get_dynamic_method_parameters(method):
             b = getattr(b, part)
 
         params = {}
-        spec = inspect.getfullargspec(b)
-        # reformat parameters into a more consumable dict while holds all the required details
-        helper = spec[6]
-        helper.pop('return', None)
-
-        for param in helper:
-            params[param] = {}
-
-        defaults = [] if spec[3] is None else list(spec[3])
-        names = [] if spec[0] is None else list(spec[0])
-
-        if len(defaults) > 0:
-            for i in range(1, len(defaults) + 1):
-                name = names[-1 * i]
-                default = defaults[-1 * i]
-                params[name]['default'] = '<empty string>' if default == '' else default
+        for name, param in inspect.signature(b).parameters.items():
+            if name == 'self' or param.kind in [inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD]:
+                continue
+            params[name] = {}
+            if param.default is not inspect.Parameter.empty:
+                params[name]['default'] = '<empty string>' if param.default == '' else param.default
 
         # we don't REALLY need the doc string so if there are errors just eat them and move on
         with contextlib.suppress(Exception):
@@ -51,7 +41,8 @@ def get_dynamic_method_parameters(method):
                 helper = line.split(':')
                 name = helper[0].strip()
                 help_text = ''.join(helper[1].strip().splitlines()).replace('    ', ' ')
-                params[name]['help'] = help_text
+                if name in params:
+                    params[name]['help'] = help_text
 
         param_list = []
 

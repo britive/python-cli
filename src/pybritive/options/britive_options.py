@@ -1,12 +1,14 @@
 import click
 
 from pybritive.options.alias import option as alias
+from pybritive.options.approvals import active_status, created_within_days
 from pybritive.options.aws_console_duration import option as aws_console_duration
 from pybritive.options.aws_credentials_file import option as aws_credentials_file
 from pybritive.options.aws_profile import option as aws_profile
 from pybritive.options.blocktime import option as blocktime
 from pybritive.options.browser import option as browser
 from pybritive.options.checked_out import option as checked_out
+from pybritive.options.checkout_variable_values import option as checkout_variable_values
 from pybritive.options.configure_alias import option as configure_alias
 from pybritive.options.configure_backend import option as configure_backend
 from pybritive.options.configure_prompt import option as configure_prompt
@@ -41,6 +43,7 @@ from pybritive.options.verbose import option as verbose
 from pybritive.options.version import option as version
 
 options_map = {
+    'active_status': active_status,
     'alias': alias,
     'aws_console_duration': aws_console_duration,
     'aws_credentials_file': aws_credentials_file,
@@ -48,11 +51,13 @@ options_map = {
     'blocktime': blocktime,
     'browser': browser,
     'checked_out': checked_out,
+    'checkout_variable_values': checkout_variable_values,
     'configure_alias': configure_alias,
     'configure_backend': configure_backend,
     'configure_prompt': configure_prompt,
     'configure_tenant': configure_tenant,
     'console': console,
+    'created_within_days': created_within_days,
     'extend': extend,
     'federation_provider': federation_provider,
     'file': file,

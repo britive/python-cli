@@ -454,6 +454,68 @@ string.
 This holds true for names of secrets and any other free form text that may be submitted via the CLI. Ensure you are
 escaping all required characters based on the shell you are using.
 
+## Checkout variables
+
+Application and resource profile checkouts accept values for profile-defined checkout prompts:
+
+```sh
+pybritive checkout "Application/Environment/Profile" \
+    --checkout-variable-values '{"purpose":"Maintenance"}'
+
+pybritive checkout "resources/Host/Profile/Template" \
+    --checkout-variable-values file:///secure/path/checkout-variables.json
+```
+
+The value must be a JSON object keyed by checkout variable name. Use a file for sensitive values to keep them
+out of shell history. Pybritive does not save these values in configuration, profile aliases or credential-cache keys.
+
+Variables apply only to a **new checkout**, not an existing session. Pybritive rejects a known active checkout of
+the same target when values are supplied. Check it in explicitly, then retry. It does not end sessions automatically.
+This preflight check cannot prevent a concurrent browser or process from creating a session that the SDK then reuses;
+a warning is printed to stderr whenever variables are supplied, including with `--silent`.
+
+`--checkout-variable-values` cannot be combined with `--extend`, `--mode awscredentialprocess` or `--mode kube-exec`,
+even for an empty object. Cached credentials are not keyed by variable values. Without this option, existing
+session reuse and credential caching behave as before. Values are retained through console fallback and through a
+new checkout performed by an explicitly requested `--force-renew`.
+
+## Approval requests
+
+Filter the approver-side list without changing its default behavior:
+
+```sh
+pybritive ls approvals --active-status active --created-within-days 7 --filter-text 'status eq PENDING'
+```
+
+`--active-status` accepts `all`, `active` or `inactive`. `--created-within-days` takes a positive integer.
+
+Requester details and approver review use separate SDK operations and permissions:
+
+```sh
+# Requester-side details and status. Does not wait or poll.
+pybritive request get REQUEST_ID --format json --silent
+
+# Approver-side details, including each approver's status.
+pybritive request review REQUEST_ID --format json --silent
+
+# Group membership details for requests that use approver groups.
+pybritive request approver-group REQUEST_ID APPROVER_GROUP_ID
+
+pybritive request approve REQUEST_ID --comments "Reviewed"
+pybritive request reject REQUEST_ID --comments "Needs more context"
+```
+
+An approver can revoke an approved request. Session termination is off unless explicitly requested:
+
+```sh
+pybritive request revoke REQUEST_ID --comments "Access no longer required"
+pybritive request revoke REQUEST_ID --comments "End access now" --kill-session
+```
+
+Revoking approval is different from withdrawing a pending request or revoking a temporary bearer token.
+Bulk approval revocation remains available through `api my_approvals.revoke_requests`; its response can contain
+partial failures even when the HTTP request succeeds, so inspect the `failed` map.
+
 ## Device access
 
 Device checkout runs grant scripts on the target device. Check-in runs the corresponding revoke scripts.
@@ -628,6 +690,18 @@ of the API call being performed. Examples will follow which explain how to do th
 The authenticated identity must have the appropriate permissions to perform the actions being requested.
 Administrative methods require administrative permissions. Self-service methods such as `my_devices` and
 `my_managed_tags` expose the operations available to the authenticated identity or tag owner.
+
+### SDK 4.8 compatibility notes
+
+Existing `pybritive api` scripts should account for these SDK changes:
+
+* AI identity methods now use `--ai-identity-id` and `--ai-identity-ids`, not service-identity parameter names.
+* Identity-token `update` returns no metadata. Use `get` to retrieve it.
+* Identity-token expiration requires an integer from 1 through 90.
+* `identity_management.users.reset_mfa` accepts user IDs, not usernames.
+* Prefer `identity_management.users.enable_mfa` over the deprecated nested `enable_mfa.enable` form.
+
+API parameter completion includes defaults for keyword-only arguments, including approval filters and managed-tag paging.
 
 ### `api` examples
 

@@ -414,10 +414,17 @@ class BritiveCli:
         self.login()
         self.print(self.b.my_secrets.list(search=search_text), ignore_silent=True)
 
-    def list_approvals(self):
+    def list_approvals(self, active_status=None, created_within_days=None, filter_text=None):
         self.login()
         approvals = []
-        for approval in self.b.my_approvals.list():
+        try:
+            response = self.b.my_approvals.list(
+                active_status=active_status, created_within_days=created_within_days, filter_text=filter_text
+            )
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
+        for record in response:
+            approval = record.copy()
             approval.pop('resource', None)
             approval.pop('consumer', None)
             approval.pop('timeToApprove', None)
@@ -432,7 +439,7 @@ class BritiveCli:
 
         approvals = sorted(approvals, key=lambda x: x['createdAt'])
         approvals.reverse()
-        self.print(approvals, ignore_silent=True)
+        print_sdk_response(self, approvals)
 
     def list_requests(self):
         self.login()
@@ -836,6 +843,7 @@ class BritiveCli:
         ticket_id,
         ticket_type,
         mode=None,
+        checkout_variable_values=None,
     ):
         try:
             self.login()
@@ -844,6 +852,20 @@ class BritiveCli:
                 profile_name=profile_name, environment_name=env_name, application_name=app_name
             )
 
+            variable_parameters = {}
+            if checkout_variable_values is not None:
+                access_type = 'PROGRAMMATIC' if programmatic else 'CONSOLE'
+                for active in self.b.my_access.list_checked_out_profiles():
+                    if (
+                        active.get('papId') == ids['profile_id']
+                        and active.get('environmentId') == ids['environment_id']
+                        and active.get('accessType') == access_type
+                        and active.get('checkedIn') is None
+                    ):
+                        raise click.ClickException(
+                            'This profile is already checked out; check it in before supplying checkout variables.'
+                        )
+                variable_parameters['checkout_variable_values'] = checkout_variable_values
             return self.b.my_access.checkout(
                 environment_id=ids['environment_id'],
                 include_credentials=True,
@@ -856,6 +878,7 @@ class BritiveCli:
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
                 wait_time=blocktime,
+                **variable_parameters,
             )
         except exceptions.ApprovalRequiredButNoJustificationProvided as e:
             if mode == 'awscredentialprocess':
@@ -883,6 +906,7 @@ class BritiveCli:
                         ticket_id,
                         ticket_type,
                         mode,
+                        checkout_variable_values=checkout_variable_values,
                     ),
                     'console-fallback': True,
                 }
@@ -940,14 +964,38 @@ class BritiveCli:
         real_profile_name = self.config.profile_aliases.get(profile.lower(), profile).lower()
         return real_profile_name.startswith(self.resource_profile_prefix)
 
-    def _resource_checkout(self, blocktime, justification, maxpolltime, profile, ticket_id, ticket_type):
+    def _resource_checkout(
+        self,
+        blocktime,
+        justification,
+        maxpolltime,
+        profile,
+        ticket_id,
+        ticket_type,
+        checkout_variable_values=None,
+        otp=None,
+    ):
         try:
             self.login()
             resource_name, profile_name = self._split_resource_profile_into_parts(profile=profile)
+            variable_parameters = {}
+            if checkout_variable_values is not None:
+                for active in self.b.my_resources.list_checked_out_profiles():
+                    if (
+                        (active.get('resourceName') or '').lower() == resource_name.lower()
+                        and (active.get('profileName') or '').lower() == profile_name[0].lower()
+                        and active.get('checkedInTime') is None
+                    ):
+                        raise click.ClickException(
+                            'This resource profile is already checked out; '
+                            'check it in before supplying checkout variables.'
+                        )
+                variable_parameters['checkout_variable_values'] = checkout_variable_values
             return self.b.my_resources.checkout_by_name(
                 include_credentials=True,
                 justification=justification,
                 max_wait_time=maxpolltime,
+                otp=otp,
                 profile_name=profile_name[0],
                 progress_func=self.checkout_callback_printer,  # callback will handle silent, isatty, etc.
                 resource_name=resource_name,
@@ -955,6 +1003,7 @@ class BritiveCli:
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
                 wait_time=blocktime,
+                **variable_parameters,
             )['credentials']
         except exceptions.ApprovalRequiredButNoJustificationProvided as e:
             raise click.ClickException('approval required and no justification provided.') from e
@@ -977,6 +1026,7 @@ class BritiveCli:
         ticket_id,
         ticket_type,
         verbose,
+        checkout_variable_values=None,
     ):
         # handle this special use case and quit
         if extend:
@@ -1031,6 +1081,8 @@ class BritiveCli:
             'ticket_id': ticket_id,
             'ticket_type': ticket_type,
         }
+        if checkout_variable_values is not None:
+            params['checkout_variable_values'] = checkout_variable_values
 
         if not cached_credentials_found:
             if mode in self.cachable_modes:
@@ -1088,7 +1140,17 @@ class BritiveCli:
         ticket_id: Optional[str] = None,
         ticket_type: Optional[str] = None,
         profile_type: str = 'my-access',
+        checkout_variable_values: Optional[dict] = None,
     ):
+        if checkout_variable_values is not None:
+            if extend:
+                raise click.UsageError('--checkout-variable-values cannot be combined with --extend.')
+            if mode in self.cachable_modes:
+                raise click.UsageError('--checkout-variable-values cannot be used with credential-cache modes.')
+            click.echo(
+                'Checkout variables apply only to new checkouts; the SDK may reuse a session created concurrently.',
+                err=True,
+            )
         if self._profile_is_for_resource(profile=profile, profile_type=profile_type):
             app_type = 'Resources'
             k8s_processor = None
@@ -1100,9 +1162,11 @@ class BritiveCli:
                 profile=profile,
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
+                checkout_variable_values=checkout_variable_values,
+                otp=otp,
             )
         else:
-            app_type, console_fallback, credentials, k8s_processor = self._access_checkout(
+            result = self._access_checkout(
                 alias=alias,
                 blocktime=blocktime,
                 console=console,
@@ -1117,7 +1181,11 @@ class BritiveCli:
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
                 verbose=verbose,
+                checkout_variable_values=checkout_variable_values,
             )
+            if result is None:  # --extend has completed and has no credentials to print.
+                return
+            app_type, console_fallback, credentials, k8s_processor = result
 
         # do this down here, so we know that the profile is valid and a checkout was successful
         self._save_alias(alias=alias, profile=profile)
@@ -1660,13 +1728,34 @@ class BritiveCli:
 
         webbrowser.get(using=browser).open(console_url)
 
-    def request_disposition(self, request_id, decision):
+    def get_request_details(self, request_id, approver=False, approver_group_id=None):
         self.login()
+        try:
+            if approver_group_id is not None:
+                response = self.b.my_requests.get_approver_group(
+                    request_id=request_id, approver_group_id=approver_group_id
+                )
+            elif approver:
+                response = self.b.my_approvals.get(request_id=request_id)
+            else:
+                response = self.b.my_requests.approval_request_status(request_id=request_id)
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
+        print_sdk_response(self, response)
 
-        if decision == 'approve':
-            self.b.my_approvals.approve_request(request_id=request_id)
-        if decision == 'reject':
-            self.b.my_approvals.reject_request(request_id=request_id)
+    def request_disposition(self, request_id, decision, comments='', kill_session=False):
+        self.login()
+        try:
+            if decision == 'approve':
+                self.b.my_approvals.approve_request(request_id=request_id, comments=comments)
+            elif decision == 'reject':
+                self.b.my_approvals.reject_request(request_id=request_id, comments=comments)
+            elif decision == 'revoke':
+                self.b.my_approvals.revoke_request(request_id=request_id, comments=comments, kill_session=kill_session)
+            else:
+                raise ValueError('Unsupported approval decision.')
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
 
     def clear_cached_aws_credentials(self, profile):
         # start with the profile name that was passed in from the command
