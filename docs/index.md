@@ -77,7 +77,7 @@ This can be set in the `pybritive.config` `global` settings by setting `ca_bundl
 [global]
 default_tenant=tenant
 output_format=json
-credential_backend=file
+credential_backend=encrypted-file
 # replace "/location/of/the/CA_BUNDLE_FILE.pem" with the path to the desired CA bundle file
 ca_bundle=/location/of/the/CA_BUNDLE_FILE.pem
 ```
@@ -119,7 +119,7 @@ set REQUESTS_CA_BUNDLE="C:\Users\User\AppData\Local\corp-proxy\cacert.pem"
 
 The backend used to store temporary access tokens to authenticate against the Britive tenant.
 
-_Allowed value:_ `encrypted-file` or `file`
+_Allowed values:_ `encrypted-file` (default), `file`, or `keyring`.
 
 #### `default_tenant`
 
@@ -395,8 +395,10 @@ In general the field format for `--federation-provider` is `provider-[something 
 
 ## Credential Stores
 
-The CLI currently offers two ways in which temporary credentials obtained via interactive login can be stored.
-Future enhancements aim to offer other credential storage options.
+`credential_backend` controls where the CLI saves Britive login credentials. The interactive `configure global` prompt
+keeps the saved backend when you press Enter, or selects `encrypted-file` if none is configured.
+Changing backends does not migrate or delete existing credentials. To end a session in the old store,
+run `pybritive logout` for that tenant before switching.
 
 ### File
 
@@ -407,6 +409,24 @@ Credentials will be stored in a plaintext file located at `~/.britive/pybritive.
 The access token is encrypted in `~/.britive/pybritive.credentials.encrypted`. Supply a passphrase with
 `PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE` or `--passphrase/-p`. Without one, the CLI derives the key from
 user and host information. That information is not secret.
+
+### OS keyring (opt-in)
+
+Keyring support is included with `pybritive`. To store Britive login credentials in the OS keyring, select it explicitly:
+
+```sh
+pybritive configure update global credential_backend keyring
+```
+
+This stores the login token and its expiry in macOS Keychain, Windows Credential Manager, or Linux Secret Service,
+separately for each CLI home, tenant, and alias. Linux needs a running Secret Service in the user's D-Bus session.
+If the native store is inaccessible or rejects the credential, the command reports an error without falling back to a
+file. Windows Credential Manager limits individual entries to 2,560 bytes.
+
+AWS `credential_process` and Kubernetes exec credentials use a separate encrypted cache, `~/.britive/pybritive.cache`,
+regardless of the selected login backend. `pybritive logout` does not clear that cache or revoke cloud credentials.
+Use `pybritive clear cached-aws-credentials PROFILE` for one AWS profile; `pybritive clear cache` clears the entire
+cache and the managed kubeconfig.
 
 ## Home Directory
 

@@ -8,6 +8,7 @@ colored>=2.2.5
 cryptography
 google-cloud-compute
 jmespath
+keyring>=25
 merge-args
 mkdocs-click
 mkdocs

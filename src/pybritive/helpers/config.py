@@ -65,7 +65,14 @@ def _config_update(update):
     def locked(self, *args, **kwargs):
         with CheckoutLock.for_file(self.path):
             self.load(force=True)
+            old_backend = self.backend()
             update(self, *args, **kwargs)
+            if self.backend() != old_backend:
+                click.echo(
+                    f'Credential backend changed from {old_backend} to {self.backend()}. '
+                    'Credentials in the previous store are not migrated or removed.',
+                    err=True,
+                )
 
     return locked
 

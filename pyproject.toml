@@ -28,6 +28,7 @@ dependencies = [
     "colored>=2.2.5",
     "cryptography",
     "jmespath",
+    "keyring>=25",
     "merge-args",
     "pyjwt",
     "pywin32; sys_platform == 'win32'",

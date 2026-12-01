@@ -24,19 +24,6 @@ from .checkout_lock import CheckoutLock
 from .encryption import InvalidPassphraseException, StringEncryption
 from .private_files import ensure_file, prepare_storage, private_writer
 
-interactive_login_fields_to_pop = [
-    'challengeParameters',
-    'success',
-    'type',
-    'user',
-    'userId',
-    'username',
-    'refreshToken',
-    'authTime',
-    'maxSessionTimeout',
-]
-
-
 federation_provider_default_expiration_seconds = 900
 
 
@@ -143,13 +130,7 @@ class CredentialManager:
                     expiration_time_ms = auth_time + session_time
                     self.cli.debug(f'found expiration time {expiration_time_ms} from authTime + maxSessionTimeout')
 
-                credentials['safeExpirationTime'] = expiration_time_ms
-
-                # drop a bunch of unnecessary fields
-                for field in interactive_login_fields_to_pop:
-                    credentials.pop(field, None)
-
-                self.save(credentials)
+                self.save({'accessToken': credentials['accessToken'], 'safeExpirationTime': expiration_time_ms})
                 self.cli.print(f'Authenticated to tenant {self.tenant} via interactive login.')
                 break
 

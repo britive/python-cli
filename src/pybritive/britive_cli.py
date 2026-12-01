@@ -29,6 +29,7 @@ from .helpers.cache import Cache
 from .helpers.checkout_lock import CheckoutLock
 from .helpers.config import ConfigManager
 from .helpers.credentials import EncryptedFileCredentialManager, FileCredentialManager
+from .helpers.keyring_credentials import KeyringCredentialManager
 from .helpers.private_files import private_directory, private_writer
 from .helpers.sdk_output import print_sdk_response
 from .helpers.split import profile_split
@@ -78,23 +79,21 @@ class BritiveCli:
         if self.credential_manager:
             return
         backend = self.config.backend()
+        options = {
+            'tenant_alias': self.tenant_alias,
+            'tenant_name': self.tenant_name,
+            'cli': self,
+            'federation_provider': self.federation_provider,
+            'browser': self.browser,
+        }
         if backend == 'file':
-            self.credential_manager = FileCredentialManager(
-                tenant_alias=self.tenant_alias,
-                tenant_name=self.tenant_name,
-                cli=self,
-                federation_provider=self.federation_provider,
-                browser=self.browser,
-            )
+            # A future major release could retire plaintext storage after users
+            # have a way to migrate sessions that explicitly select this backend.
+            self.credential_manager = FileCredentialManager(**options)
         elif backend == 'encrypted-file':
-            self.credential_manager = EncryptedFileCredentialManager(
-                tenant_alias=self.tenant_alias,
-                tenant_name=self.tenant_name,
-                cli=self,
-                passphrase=self.passphrase,
-                federation_provider=self.federation_provider,
-                browser=self.browser,
-            )
+            self.credential_manager = EncryptedFileCredentialManager(**options, passphrase=self.passphrase)
+        elif backend == 'keyring':
+            self.credential_manager = KeyringCredentialManager(**options)
         else:
             raise click.ClickException(f'invalid credential backend {backend}.')
 
@@ -243,6 +242,7 @@ class BritiveCli:
                 params['type'] = 'sso'
 
             b.delete(f'https://{parse_tenant(self.tenant_name)}/api/auth', params=params)
+        if self.credential_manager.credentials:
             self._cleanup_credentials()
 
     def debug(self, data: object, ignore_silent: bool = False):
