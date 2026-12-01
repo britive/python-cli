@@ -7,7 +7,7 @@ from pybritive.options.britive_options import britive_options
 
 @click.group()
 def request():
-    """Provides functionality related to requesting approval to checkout a profile."""
+    """Submit, inspect, review, and disposition access approval requests."""
     pass
 
 
@@ -51,23 +51,73 @@ def withdraw(ctx, tenant, token, silent, passphrase, federation_provider, profil
 @build_britive
 @britive_options(names='tenant,token,silent,passphrase,federation_provider')
 @click.argument('request-id')
-def approve(ctx, tenant, token, silent, passphrase, federation_provider, request_id):
+@click.option('--comments', default='', help='Comments recorded with the approval.')
+def approve(ctx, tenant, token, silent, passphrase, federation_provider, request_id, comments):
     """Approve a request to checkout a profile.
 
     This command takes 1 required argument `request-id`. Find the `request-id` via `ls approvals`.
     """
 
-    ctx.obj.britive.request_disposition(request_id=request_id, decision='approve')
+    ctx.obj.britive.request_disposition(request_id=request_id, decision='approve', comments=comments)
 
 
 @request.command()
 @build_britive
 @britive_options(names='tenant,token,silent,passphrase,federation_provider')
 @click.argument('request-id')
-def reject(ctx, tenant, token, silent, passphrase, federation_provider, request_id):
+@click.option('--comments', default='', help='Comments recorded with the rejection.')
+def reject(ctx, tenant, token, silent, passphrase, federation_provider, request_id, comments):
     """Reject a request to checkout a profile.
 
     This command takes 1 required argument `request-id`. Find the `request-id` via `ls approvals`.
     """
 
-    ctx.obj.britive.request_disposition(request_id=request_id, decision='reject')
+    ctx.obj.britive.request_disposition(request_id=request_id, decision='reject', comments=comments)
+
+
+@request.command()
+@build_britive
+@britive_options(names='format,tenant,token,silent,passphrase,federation_provider')
+@click.argument('request_id')
+def get(ctx, output_format, tenant, token, silent, passphrase, federation_provider, request_id):
+    """Show requester-side details and status for REQUEST_ID. Does not poll or wait."""
+    ctx.obj.britive.get_request_details(request_id=request_id)
+
+
+@request.command()
+@build_britive
+@britive_options(names='format,tenant,token,silent,passphrase,federation_provider')
+@click.argument('request_id')
+def review(ctx, output_format, tenant, token, silent, passphrase, federation_provider, request_id):
+    """Show approver-side details, including individual approver statuses.
+
+    Uses My Approvals permissions, not the requester view returned by request get.
+    """
+    ctx.obj.britive.get_request_details(request_id=request_id, approver=True)
+
+
+@request.command('approver-group')
+@build_britive
+@britive_options(names='format,tenant,token,silent,passphrase,federation_provider')
+@click.argument('request_id')
+@click.argument('approver_group_id')
+def approver_group(
+    ctx, output_format, tenant, token, silent, passphrase, federation_provider, request_id, approver_group_id
+):
+    """Show a requester's approver group and its members."""
+    ctx.obj.britive.get_request_details(request_id=request_id, approver_group_id=approver_group_id)
+
+
+@request.command()
+@build_britive
+@britive_options(names='tenant,token,silent,passphrase,federation_provider')
+@click.argument('request_id')
+@click.option('--comments', default='', help='Comments recorded with the revocation.')
+@click.option(
+    '--kill-session', is_flag=True, help='Also terminate the access session granted by this approval. Off by default.'
+)
+def revoke(ctx, tenant, token, silent, passphrase, federation_provider, request_id, comments, kill_session):
+    """Revoke an approved request. Only --kill-session also ends its access session."""
+    ctx.obj.britive.request_disposition(
+        request_id=request_id, decision='revoke', comments=comments, kill_session=kill_session
+    )

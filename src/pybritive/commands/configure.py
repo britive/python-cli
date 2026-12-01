@@ -71,7 +71,11 @@ def global_command(ctx, configure_tenant, output_format, configure_prompt, confi
             ctx.obj.britive.print(f'Invalid output format {output_format} provided. Defaulting to "json".')
             output_format = 'json'
         if not backend:
-            backend = click.prompt('Britive temporary credential storage backend', default='file', type=backend_choices)
+            backend = click.prompt(
+                'Britive temporary credential storage backend',
+                default=ctx.obj.britive.config.backend(),
+                type=backend_choices,
+            )
 
     ctx.obj.britive.configure_global(
         default_tenant_name=default_tenant_name, output_format=output_format, backend=backend

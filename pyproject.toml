@@ -11,28 +11,30 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Internet",
     "Topic :: Security",
     "Topic :: Utilities",
 ]
 license = { file = "LICENSE" }
-requires-python = ">= 3.10"
+requires-python = ">= 3.11"
 dependencies = [
-    "britive>=4.8.0b0,<5.0",
+    "britive>=4.8.0,<5.0",
     "click>=8.1.7",
     "colored>=2.2.5",
     "cryptography",
     "jmespath",
+    "keyring>=25",
     "merge-args",
     "pyjwt",
+    "pywin32; sys_platform == 'win32'",
     "python-dateutil",
     "PyYAML",
-    "requests>=2.31.0",
+    "requests>=2.33.0",
     "tabulate",
     "toml",
 ]
@@ -41,7 +43,7 @@ keywords = ["britive", "cpam", "identity", "jit", "cli"]
 
 [project.optional-dependencies]
 openshift = ["beautifulsoup4"]
-aws = ["boto3"]
+aws = ["boto3>=1.41.0"]
 
 [project.scripts]
 pybritive = "pybritive.cli_interface:safe_cli"

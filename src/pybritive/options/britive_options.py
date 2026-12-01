@@ -1,12 +1,14 @@
 import click
 
 from pybritive.options.alias import option as alias
+from pybritive.options.approvals import active_status, created_within_days
 from pybritive.options.aws_console_duration import option as aws_console_duration
 from pybritive.options.aws_credentials_file import option as aws_credentials_file
 from pybritive.options.aws_profile import option as aws_profile
 from pybritive.options.blocktime import option as blocktime
 from pybritive.options.browser import option as browser
 from pybritive.options.checked_out import option as checked_out
+from pybritive.options.checkout_variable_values import option as checkout_variable_values
 from pybritive.options.configure_alias import option as configure_alias
 from pybritive.options.configure_backend import option as configure_backend
 from pybritive.options.configure_prompt import option as configure_prompt
@@ -18,6 +20,7 @@ from pybritive.options.file import option as file
 from pybritive.options.force_renew import option as force_renew
 from pybritive.options.gcloud_key_file import option as gcloud_key_file
 from pybritive.options.justification import option as justification
+from pybritive.options.listing import filter_text, page, size, sort
 from pybritive.options.maxpolltime import option as maxpolltime
 from pybritive.options.mode import option as mode
 from pybritive.options.otp import option as otp
@@ -40,6 +43,7 @@ from pybritive.options.verbose import option as verbose
 from pybritive.options.version import option as version
 
 options_map = {
+    'active_status': active_status,
     'alias': alias,
     'aws_console_duration': aws_console_duration,
     'aws_credentials_file': aws_credentials_file,
@@ -47,14 +51,17 @@ options_map = {
     'blocktime': blocktime,
     'browser': browser,
     'checked_out': checked_out,
+    'checkout_variable_values': checkout_variable_values,
     'configure_alias': configure_alias,
     'configure_backend': configure_backend,
     'configure_prompt': configure_prompt,
     'configure_tenant': configure_tenant,
     'console': console,
+    'created_within_days': created_within_days,
     'extend': extend,
     'federation_provider': federation_provider,
     'file': file,
+    'filter_text': filter_text,
     'force_renew': force_renew,
     'format': output_format,
     'gcloud_key_file': gcloud_key_file,
@@ -63,11 +70,14 @@ options_map = {
     'mode': mode,
     'otp': otp,
     'output_format': output_format,
+    'page': page,
     'passphrase': passphrase,
     'profile_type': profile_type,
     'query': query,
     'search_text': search_text,
     'silent': silent,
+    'size': size,
+    'sort': sort,
     'ssh_hostname': ssh_hostname,
     'ssh_key_source': ssh_key_source,
     'ssh_port': ssh_port,

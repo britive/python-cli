@@ -7,7 +7,9 @@ import yaml
 
 from pybritive.britive_cli import BritiveCli
 
+from .checkout_lock import CheckoutLock
 from .config import ConfigManager
+from .private_files import check_path, private_directory, private_writer
 
 
 def sanitize(name: str):
@@ -40,7 +42,7 @@ def merge_new_with_existing(clusters, contexts, users, filename, tenant):
     # items related to this tenant as we will be replacing
     # them with the above created items
     existing_kubeconfig = {}
-    if Path(filename).exists():
+    if check_path(filename):
         with open(filename, encoding='utf-8') as f:
             existing_kubeconfig = yaml.safe_load(f) or {}
 
@@ -61,7 +63,7 @@ def merge_new_with_existing(clusters, contexts, users, filename, tenant):
     kubeconfig = {'apiVersion': 'v1', 'clusters': clusters, 'contexts': contexts, 'users': users, 'kind': 'Config'}
 
     # write out the config file
-    with open(filename, 'w', encoding='utf-8') as f:
+    with private_writer(filename) as f:
         yaml.safe_dump(kubeconfig, f, default_flow_style=False, encoding='utf-8')
 
 
@@ -191,13 +193,13 @@ def build_kube_config(profiles: list, config: ConfigManager, username: str, cli:
     )
 
     # calculate the path for the config
-    kube_dir = Path(config.base_path) / 'kube'
-    kube_dir.mkdir(exist_ok=True)
+    kube_dir = private_directory(Path(config.base_path) / 'kube')
     filename = str(kube_dir / 'config')
 
     # merge any existing config with the new config
     # and write it to disk
-    merge_new_with_existing(clusters=clusters, contexts=contexts, users=users, tenant=tenant, filename=filename)
+    with CheckoutLock.for_file(filename):
+        merge_new_with_existing(clusters=clusters, contexts=contexts, users=users, tenant=tenant, filename=filename)
 
     # if required ensure we tell the user they need to modify their KUBECONFIG env var
     # in order to pick up the Britive managed kube config file

@@ -6,6 +6,8 @@ from sys import argv
 
 from click.exceptions import ClickException
 
+from .private_files import check_startup_permissions
+
 
 def _fallback_input(prompt='', stream=None):
     if not stream:
@@ -188,6 +190,7 @@ def perform_checkout(b, args, otp=None, justification=None):
 
 
 def main():
+    check_startup_permissions()
     args = get_args()
     if not args['profile']:
         print('-P/--profile is required')

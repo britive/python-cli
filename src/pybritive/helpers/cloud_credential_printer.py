@@ -9,6 +9,9 @@ from pathlib import Path
 
 import click
 
+from .checkout_lock import CheckoutLock
+from .private_files import check_destination, private_directory, private_writer
+
 # trailing spaces matter as some options do not have the trailing space
 env_options = {'nix': 'export ', 'winps': '$Env:', 'wincmd': 'set '}
 
@@ -178,26 +181,20 @@ class AwsCloudCredentialPrinter(CloudCredentialPrinter):
         env_path = self.aws_credentials_file
         path = Path.home() / '.aws' / 'credentials' if not env_path else Path(env_path)
 
-        # if credentials file does not yet exist, create it as an empty file
-        if not path.is_file():
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text('', encoding='utf-8')
-
-        # open the file with configparser
-        config = configparser.ConfigParser()
-        config.read(str(path))
-
-        # add the new profile/section
-        config[self.profile] = {
-            'aws_access_key_id': self.credentials['accessKeyID'],
-            'aws_secret_access_key': self.credentials['secretAccessKey'],
-            'aws_session_token': self.credentials['sessionToken'],
-            'aws_expiration': self.credentials['expirationTime'],
-        }
-
-        # write the new credentials file
-        with open(str(path), 'w', encoding='utf-8') as f:
-            config.write(f, space_around_delimiters=False)
+        path.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+        with CheckoutLock.for_file(path):
+            config = configparser.ConfigParser()
+            if check_destination(path):
+                with path.open(encoding='utf-8') as stream:
+                    config.read_file(stream)
+            config[self.profile] = {
+                'aws_access_key_id': self.credentials['accessKeyID'],
+                'aws_secret_access_key': self.credentials['secretAccessKey'],
+                'aws_session_token': self.credentials['sessionToken'],
+                'aws_expiration': self.credentials['expirationTime'],
+            }
+            with private_writer(path) as stream:
+                config.write(stream, space_around_delimiters=False)
 
     def print_awscredentialprocess(self):
         self.print_json(version=1)
@@ -263,13 +260,14 @@ class GcpCloudCredentialPrinter(CloudCredentialPrinter):
     def print_gcloudauth(self):
         # get path to gcloud key file
         if not self.gcloud_key_file:  # if --gcloud-key-file not provided
-            path = Path(self.cli.config.gcloud_key_file_path) / f'{uuid.uuid4().hex}.json'
+            path = private_directory(self.cli.config.gcloud_key_file_path) / f'{uuid.uuid4().hex}.json'
         else:  # we need to parse out/sanitize what was provided
             path = Path(self.gcloud_key_file).expanduser().absolute()
+            path.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
 
         # key file does not yet exist so write to it
-        path.parent.mkdir(exist_ok=True, parents=True)
-        path.write_text(json.dumps(self.credentials, indent=2), encoding='utf-8')
+        with private_writer(path) as stream:
+            json.dump(self.credentials, stream, indent=2)
 
         self.cli.print(
             f'gcloud auth activate-service-account {self.credentials["client_email"]} --key-file {path!s}',
@@ -278,11 +276,11 @@ class GcpCloudCredentialPrinter(CloudCredentialPrinter):
 
     def print_gcloudauthexec(self):
         key_file = self.cli.build_gcloud_key_file_for_gcloudauthexec(profile=self.profile)
-        path = Path(self.cli.config.gcloud_key_file_path) / key_file
+        path = private_directory(self.cli.config.gcloud_key_file_path) / key_file
 
         # key file does not yet exist so write to it
-        path.parent.mkdir(exist_ok=True, parents=True)
-        path.write_text(json.dumps(self.credentials, indent=2), encoding='utf-8')
+        with private_writer(path) as stream:
+            json.dump(self.credentials, stream, indent=2)
 
         try:
             commands = [

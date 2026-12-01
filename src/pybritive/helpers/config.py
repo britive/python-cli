@@ -2,6 +2,7 @@ import configparser
 import json
 import os
 import shutil
+from functools import wraps
 from pathlib import Path
 from typing import Optional
 
@@ -11,6 +12,8 @@ from britive.helpers.utils import parse_tenant
 from pybritive.choices.backend import backend_choices
 from pybritive.choices.mode import mode_choices
 from pybritive.choices.output_format import output_format_choices
+from pybritive.helpers.checkout_lock import CheckoutLock
+from pybritive.helpers.private_files import ensure_file, prepare_storage, private_writer
 from pybritive.helpers.split import profile_split
 
 
@@ -57,6 +60,23 @@ aws_fields = ['default_checkout_mode']
 gcp_fields = ['gcloud_default_account']
 
 
+def _config_update(update):
+    @wraps(update)
+    def locked(self, *args, **kwargs):
+        with CheckoutLock.for_file(self.path):
+            self.load(force=True)
+            old_backend = self.backend()
+            update(self, *args, **kwargs)
+            if self.backend() != old_backend:
+                click.echo(
+                    f'Credential backend changed from {old_backend} to {self.backend()}. '
+                    'Credentials in the previous store are not migrated or removed.',
+                    err=True,
+                )
+
+    return locked
+
+
 class ConfigManager:
     def __init__(self, cli: object, tenant_name: Optional[str] = None):
         self.tenant_name = tenant_name
@@ -100,13 +120,13 @@ class ConfigManager:
             return
         path = Path(self.path)
 
-        if not path.is_file():  # config file does not yet exist, create it as an empty file
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text('', encoding='utf-8')
+        prepare_storage()
+        ensure_file(path)
 
         config = configparser.ConfigParser()
         config.optionxform = str  # maintain key case
-        config.read(str(path))
+        with path.open(encoding='utf-8') as stream:
+            config.read_file(stream)
         config = json.loads(json.dumps(config._sections))  # TODO this is messy but works for now
         self.config = lowercase(config)
         self.alias = None  # will be set in self.get_tenant()
@@ -167,11 +187,11 @@ class ConfigManager:
         config.read_dict(self.config)
 
         # write the new credentials file
-        with open(str(self.path), 'w', encoding='utf-8') as f:
+        with private_writer(self.path) as f:
             config.write(f, space_around_delimiters=False)
 
+    @_config_update
     def save_tenant(self, tenant: str, alias: Optional[str] = None, output_format: Optional[str] = None):
-        self.load()
         if not alias:
             alias = tenant
         if f'tenant-{alias}' not in self.config:
@@ -181,13 +201,13 @@ class ConfigManager:
             self.config[f'tenant-{alias}']['output_format'] = output_format
         self.save()
 
+    @_config_update
     def save_global(
         self,
         default_tenant_name: Optional[str] = None,
         output_format: Optional[str] = None,
         backend: Optional[str] = None,
     ):
-        self.load()
         if not default_tenant_name and not output_format and not backend:
             return
         if 'global' not in self.config:
@@ -207,6 +227,7 @@ class ConfigManager:
             return {v: k for k, v in aliases.items()}
         return aliases
 
+    @_config_update
     def save_profile_alias(self, alias, profile):
         self.profile_aliases[alias] = profile
         self.config['profile-aliases'] = self.profile_aliases
@@ -224,8 +245,8 @@ class ConfigManager:
         self.load()
         return self.config.get('gcp', {}).get('gcloud_default_account', None)
 
+    @_config_update
     def update(self, section, field, value):
-        self.load()
         if section not in self.config:
             self.config[section] = {}
         if field not in self.config[section]:

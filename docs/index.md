@@ -6,7 +6,7 @@ Full Britive documentation is available here: [docs.britive.com](https://docs.br
 
 ## Requirements
 
-* Python 3.10 or higher
+* Python 3.11 through 3.15
 * Active Britive tenant (or nothing is really going to work)
 
 ## Installation
@@ -31,7 +31,7 @@ pip install $(curl -s https://api.github.com/repos/britive/python-cli/releases/l
     | grep "browser_download_url.*.tar.gz" | cut -d : -f 2,3 | tr -d \")
 ```
 
-The end user is free to install the CLI into a virtual environment or in the global scope, so it is available
+The end user is free to install `pybritive` into a virtual environment or in the global scope, so it is available
 everywhere.
 
 If the `pybritive` executable is not found when attempting to invoke the program, you may need to add the location
@@ -77,7 +77,7 @@ This can be set in the `pybritive.config` `global` settings by setting `ca_bundl
 [global]
 default_tenant=tenant
 output_format=json
-credential_backend=file
+credential_backend=encrypted-file
 # replace "/location/of/the/CA_BUNDLE_FILE.pem" with the path to the desired CA bundle file
 ca_bundle=/location/of/the/CA_BUNDLE_FILE.pem
 ```
@@ -119,7 +119,7 @@ set REQUESTS_CA_BUNDLE="C:\Users\User\AppData\Local\corp-proxy\cacert.pem"
 
 The backend used to store temporary access tokens to authenticate against the Britive tenant.
 
-_Allowed value:_ `encrypted-file` or `file`
+_Allowed values:_ `encrypted-file` (default), `file`, or `keyring`.
 
 #### `default_tenant`
 
@@ -188,7 +188,7 @@ number of formats.
 2. `example.britive-app.com`
 3. `https://example.britive-app.com`
 
-There are numerous ways to provide the CLI with the Britive tenant that should be used. The below list is the
+There are numerous ways to provide `pybritive` with the Britive tenant that should be used. The below list is the
 order of operations for determining the tenant.
 
 1. Value retrieved from CLI option/flag `--tenant/-t`
@@ -200,7 +200,7 @@ only 1 tenant configured use it
 
 ## Credential Selection Logic
 
-There are numerous ways to provide the CLI with the Britive credentials that should be used to authenticate to the
+There are numerous ways to provide `pybritive` with the Britive credentials that should be used to authenticate to the
 Britive tenant. The below list is the order of operations for determining the token to use.
 
 1. Workload federation provider token via option/flag `--federation-provider/-P`
@@ -208,7 +208,7 @@ Britive tenant. The below list is the order of operations for determining the to
 2. Value retrieved from CLI option/flag `--token/-T`
 3. Value retrieved from environment variable `BRITIVE_API_TOKEN`
 4. If none of the above are available an interactive login will be performed and temporary credentials will be stored
-locally for future use with the CLI
+locally for future use with `pybritive`
 
 ## `PROFILE` Parameter Construction (`checkout` and `checkin`)
 
@@ -395,8 +395,10 @@ In general the field format for `--federation-provider` is `provider-[something 
 
 ## Credential Stores
 
-The CLI currently offers two ways in which temporary credentials obtained via interactive login can be stored.
-Future enhancements aim to offer other credential storage options.
+`credential_backend` controls where `pybritive` saves Britive login credentials. The interactive `configure global` prompt
+keeps the saved backend when you press Enter, or selects `encrypted-file` if none is configured.
+Changing backends does not migrate or delete existing credentials. To end a session in the old store,
+run `pybritive logout` for that tenant before switching.
 
 ### File
 
@@ -404,12 +406,27 @@ Credentials will be stored in a plaintext file located at `~/.britive/pybritive.
 
 ### Encrypted File (Default)
 
-Credentials will be stored in an encrypted file located at `~/.britive/pybritive.credentials.encrypted`.
+The access token is encrypted in `~/.britive/pybritive.credentials.encrypted`. Supply a passphrase with
+`PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE` or `--passphrase/-p`. Without one, `pybritive` derives the key from
+user and host information. That information is not secret.
 
-The user will be prompted for a passphrase to use to encrypt the file. The user can also pass in the passphrase
-via flag `--passphrase/-p` or via environment variable `PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE`. If no passphrase is
-provided `pybritive` will use an internally generated passphrase unique to the machine on which the application is
-running.
+### OS keyring (opt-in)
+
+Keyring support is included with `pybritive`. To store Britive login credentials in the OS keyring, select it explicitly:
+
+```sh
+pybritive configure update global credential_backend keyring
+```
+
+This stores the login token and its expiry in macOS Keychain, Windows Credential Manager, or Linux Secret Service,
+separately for each CLI home, tenant, and alias. Linux needs a running Secret Service in the user's D-Bus session.
+If the native store is inaccessible or rejects the credential, the command reports an error without falling back to a
+file. Windows Credential Manager limits individual entries to 2,560 bytes.
+
+AWS `credential_process` and Kubernetes exec credentials use a separate encrypted cache, `~/.britive/pybritive.cache`,
+regardless of the selected login backend. `pybritive logout` does not clear that cache or revoke cloud credentials.
+Use `pybritive clear cached-aws-credentials PROFILE` for one AWS profile; `pybritive clear cache` clears the entire
+cache and the managed kubeconfig.
 
 ## Home Directory
 
@@ -418,6 +435,12 @@ By default, files that `pybritive` requires will be persisted to `~/.britive/`.
 This can be overwritten by specifying environment variable `PYBRITIVE_HOME_DIR`. This can be either one of the following
 choices to where the end user wants to persist the `.britive` directory. Note that `.britive` will still be created so
 do not specify that as part of the path.
+
+`pybritive` and both credential helpers check managed paths on startup. On POSIX, directories use `0700`, files use
+`0600`, and SSH private keys use `0400`. Use a home directory whose path other users cannot replace. On macOS `pybritive`
+also removes extended ACLs on managed paths. On Windows it uses an owner-only ACL. A successful repair is reported
+on stderr. If a path has an unexpected owner or type, or its permissions cannot be repaired, the command exits before
+using credentials. Custom export destinations are checked when written.
 
 ## Browser
 
@@ -433,7 +456,7 @@ Example:
 export PYBRITIVE_BROWSER="open -a /Applications/Firefox\ Developer\ Edition.app %s"
 ```
 
-Note that as of Britive release `2023.11.01` the CLI authentication flow will NOT prompt to login if the user is already
+Note that as of Britive release `2023.11.01` `pybritive` authentication flow will NOT prompt to login if the user is already
 authenticated in the browser. However, this is only true if the browser launched by `pybritive` is the same browser
 where the user is already authenticated.
 
@@ -448,27 +471,260 @@ Example:
 * Profile: Admin
 
 As we construct the checkout command it would generally be `AWS/Dev/Test/Admin` but since the environment has a `/`
-in it, we need to escape that to be `AWS/Dev\/Test/Admin` so the CLI can properly parse out the 3 required parts of the
+in it, we need to escape that to be `AWS/Dev\/Test/Admin` so `pybritive` can properly parse out the 3 required parts of the
 string.
 
-This holds true for names of secrets and any other free form text that may be submitted via the CLI. Ensure you are
+This holds true for names of secrets and any other free form text that may be submitted via `pybritive`. Ensure you are
 escaping all required characters based on the shell you are using.
 
-## `api` Command - Use the Britive Python SDK via the CLI
+## Checkout variables
+
+Application and resource profile checkouts accept values for profile-defined checkout prompts:
+
+```sh
+pybritive checkout "Application/Environment/Profile" \
+    --checkout-variable-values '{"purpose":"Maintenance"}'
+
+pybritive checkout "resources/Host/Profile/Template" \
+    --checkout-variable-values file:///secure/path/checkout-variables.json
+```
+
+The value must be a JSON object keyed by checkout variable name. Use a file for sensitive values to keep them
+out of shell history. Pybritive does not save these values in configuration, profile aliases or credential-cache keys.
+
+Variables apply only to a **new checkout**, not an existing session. Pybritive rejects a known active checkout of
+the same target when values are supplied. Check it in explicitly, then retry. It does not end sessions automatically.
+This preflight check cannot prevent a concurrent browser or process from creating a session that the SDK then reuses;
+a warning is printed to stderr whenever variables are supplied, including with `--silent`.
+
+`--checkout-variable-values` cannot be combined with `--extend`, `--mode awscredentialprocess` or `--mode kube-exec`,
+even for an empty object. Cached credentials are not keyed by variable values. Without this option, existing
+session reuse and credential caching behave as before. Values are retained through console fallback and through a
+new checkout performed by an explicitly requested `--force-renew`.
+
+## Approval requests
+
+Filter the approver-side list without changing its default behavior:
+
+```sh
+pybritive ls approvals --active-status active --created-within-days 7 --filter-text 'status eq PENDING'
+```
+
+`--active-status` accepts `all`, `active` or `inactive`. `--created-within-days` takes a positive integer.
+
+Requester details and approver review use separate SDK operations and permissions:
+
+```sh
+# Requester-side details and status. Does not wait or poll.
+pybritive request get REQUEST_ID --format json --silent
+
+# Approver-side details, including each approver's status.
+pybritive request review REQUEST_ID --format json --silent
+
+# Group membership details for requests that use approver groups.
+pybritive request approver-group REQUEST_ID APPROVER_GROUP_ID
+
+pybritive request approve REQUEST_ID --comments "Reviewed"
+pybritive request reject REQUEST_ID --comments "Needs more context"
+```
+
+An approver can revoke an approved request. Session termination is off unless explicitly requested:
+
+```sh
+pybritive request revoke REQUEST_ID --comments "Access no longer required"
+pybritive request revoke REQUEST_ID --comments "End access now" --kill-session
+```
+
+Revoking approval is different from withdrawing a pending request or revoking a temporary bearer token.
+Bulk approval revocation remains available through `api my_approvals.revoke_requests`; its response can contain
+partial failures even when the HTTP request succeeds, so inspect the `failed` map.
+
+## Device access
+
+Device checkout runs grant scripts on the target device. Check-in runs the corresponding revoke scripts.
+These commands do not open an SSH session, return cloud credentials, or use the cloud credential cache.
+
+List device/profile combinations available to your authenticated identity:
+
+```sh
+pybritive ls devices --search-text workstation --page 0 --size 20 --format json --silent
+```
+
+Device listing returns **one API page**, including when paging arguments are omitted.
+JSON and YAML retain the `data` list and paging metadata. Table, CSV and list formats show records under `data`;
+a paging notice is printed to stderr when more results exist, unless `--silent` is supplied.
+Use `deviceId` and profile `papId` from the listing as the explicit operation targets.
+
+```sh
+pybritive devices checkout --device-id DEVICE_ID --profile-id PROFILE_ID --justification "Maintenance"
+
+# If approval is required, submit a request. This returns without waiting for a decision.
+pybritive devices request --device-id DEVICE_ID --profile-id PROFILE_ID --justification "Maintenance"
+
+# After approval, run devices checkout again. Keep the transaction details returned by the API.
+pybritive devices checkin TRANSACTION_ID
+
+# Withdraw a pending request.
+pybritive devices withdraw --device-id DEVICE_ID --profile-id PROFILE_ID
+```
+
+Checkout supports `--otp`, `--ticket-id` and `--ticket-type`. Device approval requests require a non-empty
+`--justification` and require ticket ID and type together when either is provided.
+Checkout does not automatically request approval, poll request status, or wait for a decision.
+The API response is printed without interpreting it as cloud credentials.
+
+Successful device grant/revoke execution must be validated on a disposable device before release.
+
+## Managed tags
+
+Tag owners can manage membership through self-service APIs without administrative identity lookups.
+Ownership may be direct or inherited through an owner tag. The API rejects non-owners.
+
+```sh
+pybritive ls managed-tags --search-text engineering
+pybritive managed-tags members TAG_ID
+pybritive managed-tags available-members TAG_ID
+pybritive managed-tags add-member TAG_ID USER_ID
+pybritive managed-tags remove-member TAG_ID USER_ID
+```
+
+Tag and member listings return all matches when paging is omitted. Supply **both** `--page` and `--size` for one
+page. These listings also accept `--filter-text`, `--search-text` and `--sort`. Sorting is applied when paging.
+JSON and YAML retain the API summary; table, CSV and list formats show the records under `data`.
+
+### Attribute-based membership
+
+```sh
+pybritive managed-tags attributes
+pybritive managed-tags criteria get TAG_ID
+pybritive managed-tags matched-members TAG_ID
+pybritive managed-tags criteria add TAG_ID --file criteria.json
+pybritive managed-tags criteria replace TAG_ID --file criteria.json
+```
+
+Criteria files contain a JSON array of objects with `attributeId`, `operator` and `value`:
+
+```json
+[
+  {"attributeId": "ATTRIBUTE_ID", "operator": "is", "value": "Engineering"}
+]
+```
+
+Use `--file -` to read JSON from stdin. `add` adds criteria, but `replace` replaces the **complete criteria list**.
+Include existing criterion `id` fields when updating them; omitted criteria are removed.
+An empty array is rejected so clearing cannot happen accidentally through a replacement file.
+
+To remove every criterion, use the explicit, confirmed operation:
+
+```sh
+pybritive managed-tags criteria clear TAG_ID
+# For automation, confirm explicitly:
+pybritive managed-tags criteria clear TAG_ID --yes
+```
+
+### Request-granted membership
+
+```sh
+pybritive managed-tags requested-memberships TAG_ID
+pybritive managed-tags remove-requested-membership TAG_ID USER_ID
+```
+
+These are memberships **already granted** through access requests, not pending approvals.
+Removing a requested membership removes the user from the tag if that request was their only path to membership.
+Use disposable tags and users to validate membership changes; live requested-membership removal remains a release check.
+
+## Temporary bearer tokens
+
+An authenticated identity with `securityadmin.temptoken.create` can create a temporary token:
+
+```sh
+pybritive tokens create --duration-seconds 900 --format json --silent
+```
+
+The response contains `accessToken` and `expiresOn`. Omitting the duration uses the tenant default.
+The tenant maximum applies, with a platform limit of 86400 seconds. A temporary token cannot create another
+temporary token. Generated tokens are not saved as CLI login credentials.
+
+### Token output modes
+
+Without `--mode`, creation uses the existing `--format` option or configured display format.
+Use `--mode/-m` for scripting:
+
+| Mode | Output |
+| --- | --- |
+| `json` | Full response with `accessToken` and `expiresOn`. |
+| `text` | Only the token value, followed by a newline. |
+| `env` | Shell assignments, using Command Prompt syntax on Windows and POSIX syntax elsewhere. |
+| `env-nix` | POSIX shell exports. |
+| `env-winps` | PowerShell environment assignments. |
+| `env-wincmd` | Command Prompt environment assignments. |
+
+Environment modes set `BRITIVE_API_TOKEN` and the resolved `BRITIVE_TENANT`, not a local tenant alias.
+They only print commands. Evaluate the output to change your current shell:
+
+```sh
+token="$(pybritive tokens create --duration-seconds 900 --mode text)"
+
+# POSIX shell. Check creation succeeded before evaluating the assignments.
+assignments="$(pybritive tokens create --mode env-nix)" && eval "$assignments"
+```
+
+An explicit mode bypasses configured display formats and cannot be combined with `--format`.
+Authentication messages and banners go to stderr when a mode is supplied. `--silent` suppresses those messages,
+but still prints the requested token output. Command Prompt mode rejects values that cannot be safely quoted.
+Do not log or share token output.
+
+Evaluating environment assignments replaces the shell's `BRITIVE_API_TOKEN`. Subsequent commands use that temporary
+token, which cannot mint another token. Keep or restore your original authentication context if you need to create
+another one.
+
+### Revoke a token
+
+Revocation takes the token's value, not a token ID. Prefer a file or stdin to avoid putting secrets in shell history:
+
+```sh
+pybritive tokens revoke --token-file /secure/path/temporary-token.txt --tenant example
+
+printf '%s' "$token" | pybritive tokens revoke --token-file - --tenant example
+```
+
+Supply exactly one of `TOKEN_VALUE` or `--token-file`. The supplied token authenticates its own revocation, so
+no separate login is required. Revocation does not change stored credentials or use `BRITIVE_API_TOKEN` as an implicit
+target. If revoking the token currently exported in your shell, restore or unset that variable afterwards.
+
+The token may still work for about a minute after `pybritive tokens revoke` succeeds.
+Use `--silent` to suppress the notice on stderr.
+
+Temporary-token listing and metadata retrieval remain unavailable. `tokens list` and `tokens get` report that
+they are not yet implemented.
+
+## `api` Command - Use the Britive Python SDK via `pybritive`
 
 As of v0.11.0 a new command called `api` has been introduced. This command exposes the full capability of the Britive
 Python SDK to users of the `pybritive` CLI.
 
 Documentation on each SDK method can be found inside the Python SDK itself and on Github
-(https://github.com/britive/python-sdk). The Python package `britive` is a dependency of the CLI
+(https://github.com/britive/python-sdk). The Python package `britive` is a dependency of `pybritive`
 already so the SDK is available without installing any extra packages.
 
 It is left up to the caller to provide the proper `method` and `parameters` based on the documentation
 of the API call being performed. Examples will follow which explain how to do this.
 
 The authenticated identity must have the appropriate permissions to perform the actions being requested.
-General end users of Britive will not have these permissions. This call (and the larger SDK) is generally
-meant for administrative functionality.
+Administrative methods require administrative permissions. Self-service methods such as `my_devices` and
+`my_managed_tags` expose the operations available to the authenticated identity or tag owner.
+
+### SDK 4.8 compatibility notes
+
+Existing `pybritive api` scripts should account for these SDK changes:
+
+* AI identity methods now use `--ai-identity-id` and `--ai-identity-ids`, not service-identity parameter names.
+* Identity-token `update` returns no metadata. Use `get` to retrieve it.
+* Identity-token expiration requires an integer from 1 through 90.
+* `identity_management.users.reset_mfa` accepts user IDs, not usernames.
+* Prefer `identity_management.users.enable_mfa` over the deprecated nested `enable_mfa.enable` form.
+
+API parameter completion includes defaults for keyword-only arguments, including approval filters and managed-tag paging.
 
 ### `api` examples
 
@@ -498,7 +754,7 @@ pybritive api secrets_manager.secrets.create --name test-file --vault-id <id> --
 * The `method` is the same pattern as what would be used when referencing an instance of the `Britive` class.
 * The `parameters` are dynamic based on the method being invoked. Review the documentation for the method in question to
 understand which parameters are expected and which are optional. Parameters with `_` in the name should be translated to
-`-` when referencing them via the CLI.
+`-` when referencing them via `pybritive`.
 
 ## `ssh` Command
 
