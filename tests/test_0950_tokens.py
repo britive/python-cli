@@ -36,6 +36,7 @@ def test_get_not_implemented(runner, cli):
     common_asserts(result, 'Viewing temporary tokens is not yet implemented.', exit_code=1)
 
 
-def test_revoke_not_implemented(runner, cli):
-    result = runner.invoke(cli, ['tokens', 'revoke', 'example-id', '--tenant', 'example'])
-    common_asserts(result, 'Revoking temporary tokens is not yet implemented.', exit_code=1)
+def test_revoke_help(runner, cli):
+    result = runner.invoke(cli, ['tokens', 'revoke', '--help'])
+    common_asserts(result, ['TOKEN_VALUE', '--token-file'])
+    assert 'No separate login' in ' '.join(result.output.split())

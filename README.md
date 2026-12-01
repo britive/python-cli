@@ -4,13 +4,15 @@
 
 ## Installation
 
+Python 3.11 through 3.15 is supported.
+
 `pybritive` will be installed via the Python package installer, `pip`.
 
 ```sh
 pip install pybritive
 ```
 
-> _NOTE: The end user is free to install the CLI into a virtual environment or in the global scope,_
+> _NOTE: The end user is free to install `pybritive` into a virtual environment or in the global scope,_
 > _so it is available everywhere._
 
 ## Alternate Installation

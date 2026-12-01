@@ -6,6 +6,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Optional, Type
 
+from .private_files import ensure_file, prepare_storage, private_directory
+
 
 class CheckoutLockTimeout(Exception):
     pass
@@ -47,15 +49,18 @@ class CheckoutLock:
         self.poll_interval: float = poll_interval
         self._fd: Optional[int] = None
 
-        home = os.getenv('PYBRITIVE_HOME_DIR', str(Path.home()))
-        lock_dir = Path(home) / '.britive' / 'locks'
-        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_dir = private_directory(prepare_storage() / 'locks')
 
         lock_name = hashlib.sha256(f'{mode}:{profile_key}'.lower().encode('utf-8')).hexdigest()[:16]
         self.lock_path: str = str(lock_dir / f'{lock_name}.lock')
 
+    @classmethod
+    def for_file(cls, path):
+        return cls(profile_key=str(Path(path).absolute()), mode='storage')
+
     def acquire(self) -> None:
-        self._fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR)
+        ensure_file(self.lock_path)
+        self._fd = os.open(self.lock_path, os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0))
         deadline = time.monotonic() + self.timeout
         while True:
             try:

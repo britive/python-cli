@@ -1,5 +1,41 @@
 # Changelog
 
+## v2.4.0 [2026-12-01]
+
+__What's New:__
+
+* Added `ls devices` and `devices [checkout|checkin|request|withdraw]` for self-service device access.
+* Added `ls managed-tags` and `managed-tags` commands for tag-owner membership and attribute-criteria management.
+* Added `request [get|review|approver-group|revoke]` for requester details, approver review and request revocation.
+* Added OS keyring support on macOS, Windows, and Linux.
+
+__Enhancements:__
+
+* Added token creation modes for JSON, token-only text, and environment variable assignments.
+* Enabled temporary-token revocation by token value, with file and stdin input and no separate login.
+* Self-service listings preserve API summaries in JSON/YAML and show data rows in table, CSV and list formats.
+* Attribute-criteria replacement is explicit; clearing all criteria requires confirmation or `--yes`.
+* Added JSON/file checkout variables for applications and resources, with guards against ignored values.
+* Added approval-list filters and comments on approval, rejection and revocation.
+* API parameter completion now includes keyword-only defaults and unannotated parameters.
+
+__Bug Fixes:__
+
+* `pybritive` and credential helpers now check and repair managed storage permissions before use.
+* The configuration prompt now keeps the selected credential backend, defaulting to `encrypted-file` on a fresh setup.
+* New `encrypted-file` writes use the configured passphrase even after a legacy credential read.
+* Interactive login now uses a cryptographically secure verifier.
+* Resource checkout now forwards the supplied OTP.
+* Checkout extension exits after extending, without trying to unpack or print missing credentials.
+
+__Dependencies:__
+
+* Added Python 3.15 support.
+* Raised the `britive` SDK minimum to stable `4.8.0` and the Python minimum to `3.11`.
+* Raised minimum versions to `requests>=2.33.0` and optional AWS dependency `boto3>=1.41.0`.
+* Added `keyring>=25` for new credential storage option.
+* Added `pywin32; sys_platform == 'win32'` to enforce managed storage permissions on Windows.
+
 ## v2.4.0-rc.2 [2026-09-16]
 
 __What's New:__

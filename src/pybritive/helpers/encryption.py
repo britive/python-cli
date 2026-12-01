@@ -17,6 +17,8 @@ class InvalidPassphraseException(Exception):
 
 class StringEncryption:
     def __init__(self, passphrase: Optional[str] = None):
+        # Requiring a passphrase in a future major release needs a migration
+        # for both login tokens and cached checkouts encrypted with this default.
         self.passphrase = (
             passphrase
             or hashlib.sha256(

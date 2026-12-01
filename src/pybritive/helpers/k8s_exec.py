@@ -1,6 +1,8 @@
 import os
 from sys import argv, exit
 
+from .private_files import check_startup_permissions
+
 
 def get_args():
     from getopt import getopt  # lazy load
@@ -44,6 +46,7 @@ def usage():
 
 
 def main():
+    check_startup_permissions()
     args = get_args()
 
     from .k8s_exec_credential_builder import KubernetesExecCredentialProcessor

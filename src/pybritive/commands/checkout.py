@@ -9,7 +9,7 @@ from pybritive.options.britive_options import britive_options
 @build_britive
 @britive_options(
     names='alias,blocktime,console,justification,ticket_type,ticket_id,otp,mode,maxpolltime,silent,force_renew,aws_credentials_file,'
-    'gcloud_key_file,verbose,extend,profile_type,tenant,token,passphrase,federation_provider'
+    'gcloud_key_file,verbose,extend,profile_type,tenant,token,passphrase,federation_provider,checkout_variable_values'
 )
 @click_smart_profile_argument
 def checkout(  # noqa: PLR0913, PLR0917
@@ -35,6 +35,7 @@ def checkout(  # noqa: PLR0913, PLR0917
     passphrase,
     federation_provider,
     profile,
+    checkout_variable_values,
 ):
     """Checkout a profile.
 
@@ -61,4 +62,5 @@ def checkout(  # noqa: PLR0913, PLR0917
         verbose=verbose,
         extend=extend,
         profile_type=profile_type,
+        checkout_variable_values=checkout_variable_values,
     )

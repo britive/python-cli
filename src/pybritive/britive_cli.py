@@ -16,9 +16,11 @@ import jwt
 import yaml
 from britive import exceptions
 from britive.britive import Britive
+from britive.exceptions.badrequest import ProfileApprovalRequiredError
 from britive.helpers.utils import parse_tenant
 from colored import Fore, Style
 from jwt.exceptions import PyJWTError
+from requests.exceptions import RequestException
 from tabulate import tabulate
 
 from . import __version__
@@ -27,7 +29,11 @@ from .helpers.cache import Cache
 from .helpers.checkout_lock import CheckoutLock
 from .helpers.config import ConfigManager
 from .helpers.credentials import EncryptedFileCredentialManager, FileCredentialManager
+from .helpers.keyring_credentials import KeyringCredentialManager
+from .helpers.private_files import private_directory, private_writer
+from .helpers.sdk_output import print_sdk_response
 from .helpers.split import profile_split
+from .helpers.token_output import render_temp_token
 
 default_table_format = 'fancy_grid'
 debug_enabled = os.getenv('PYBRITIVE_DEBUG')
@@ -73,23 +79,21 @@ class BritiveCli:
         if self.credential_manager:
             return
         backend = self.config.backend()
+        options = {
+            'tenant_alias': self.tenant_alias,
+            'tenant_name': self.tenant_name,
+            'cli': self,
+            'federation_provider': self.federation_provider,
+            'browser': self.browser,
+        }
         if backend == 'file':
-            self.credential_manager = FileCredentialManager(
-                tenant_alias=self.tenant_alias,
-                tenant_name=self.tenant_name,
-                cli=self,
-                federation_provider=self.federation_provider,
-                browser=self.browser,
-            )
+            # A future major release could retire plaintext storage after users
+            # have a way to migrate sessions that explicitly select this backend.
+            self.credential_manager = FileCredentialManager(**options)
         elif backend == 'encrypted-file':
-            self.credential_manager = EncryptedFileCredentialManager(
-                tenant_alias=self.tenant_alias,
-                tenant_name=self.tenant_name,
-                cli=self,
-                passphrase=self.passphrase,
-                federation_provider=self.federation_provider,
-                browser=self.browser,
-            )
+            self.credential_manager = EncryptedFileCredentialManager(**options, passphrase=self.passphrase)
+        elif backend == 'keyring':
+            self.credential_manager = KeyringCredentialManager(**options)
         else:
             raise click.ClickException(f'invalid credential backend {backend}.')
 
@@ -238,6 +242,7 @@ class BritiveCli:
                 params['type'] = 'sso'
 
             b.delete(f'https://{parse_tenant(self.tenant_name)}/api/auth', params=params)
+        if self.credential_manager.credentials:
             self._cleanup_credentials()
 
     def debug(self, data: object, ignore_silent: bool = False):
@@ -315,9 +320,17 @@ class BritiveCli:
             output += f' (alias: {alias})'
         self.print(output, ignore_silent=True)
 
-    def create_temp_token(self, duration_seconds: Optional[int] = None):
-        self.login()
+    def create_temp_token(self, duration_seconds: Optional[int] = None, mode: Optional[str] = None):
+        if mode is not None:
+            # Authentication progress and tenant banners must not contaminate token or shell output.
+            with contextlib.redirect_stdout(sys.stderr):
+                self.login()
+        else:
+            self.login()
         token = self.b.security.temp_tokens.create(duration_seconds=duration_seconds)
+        if mode is not None:
+            click.echo(render_temp_token(token=token, tenant=self.tenant_name, mode=mode))
+            return
         output = [token] if self.output_format in ['csv', 'list'] else token
         self.print(output, ignore_silent=True)
 
@@ -334,18 +347,85 @@ class BritiveCli:
         output = [token] if self.output_format in ['csv', 'list'] else token
         self.print(output, ignore_silent=True)
 
-    def revoke_temp_token(self, token_id: str):
+    def revoke_temp_token(self, token: str):
+        if (
+            not isinstance(token, str)
+            or not token
+            or not token.isascii()
+            or not token.isprintable()
+            or any(character.isspace() for character in token)
+        ):
+            raise click.BadParameter(
+                'Provide a non-empty token value without whitespace or control characters.', param_hint='TOKEN_VALUE'
+            )
+        tenant = self.config.get_tenant()['name']
+        client = Britive(tenant=tenant, token=token, query_features=False)
+        try:
+            if self.config.global_ca_bundle:
+                client.session.verify = self.config.global_ca_bundle
+            client.security.temp_tokens.revoke(token=token)
+        except (exceptions.BritiveException, RequestException, ValueError) as error:
+            message = str(error).replace(token, '[REDACTED]')
+            raise click.ClickException(f'Could not revoke temporary token: {message}') from None
+        finally:
+            client.session.close()
+
+    def device_operation(self, operation: str, **parameters):
         self.login()
-        self.b.security.temp_tokens.revoke(token_id=token_id)
+        try:
+            response = getattr(self.b.my_devices, operation)(**parameters)
+        except exceptions.ApprovalRequiredButNoJustificationProvided as error:
+            raise click.ClickException(
+                'A justification is required. Supply --justification; if approval is required, use devices request.'
+            ) from error
+        except ProfileApprovalRequiredError as error:
+            raise click.ClickException(
+                'Approval is required. Use devices request, then run devices checkout after approval.'
+            ) from error
+        except exceptions.StepUpAuthRequiredButNotProvided as error:
+            raise click.ClickException('Step-up authentication is required. Supply --otp.') from error
+        except exceptions.StepUpAuthFailed as error:
+            raise click.ClickException('Step-up authentication failed. Check the OTP and try again.') from error
+        except exceptions.ProfileCheckoutAlreadyApproved as error:
+            raise click.ClickException(
+                'The device profile checkout is already approved. Run devices checkout.'
+            ) from error
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
+        print_sdk_response(self, response, records_key='data' if operation == 'list' else None)
+
+    def managed_tag_operation(self, operation: str, **parameters):
+        summary_operations = [
+            'list',
+            'list_members',
+            'list_available_members',
+            'list_matched_members',
+            'list_requested_memberships',
+        ]
+        if operation in summary_operations and (parameters.get('page') is None) != (parameters.get('size') is None):
+            raise click.UsageError('--page and --size must be supplied together for managed tags.')
+        self.login()
+        try:
+            response = getattr(self.b.my_managed_tags, operation)(**parameters)
+        except (exceptions.BritiveException, ValueError) as error:
+            raise click.ClickException(str(error)) from error
+        print_sdk_response(self, response, records_key='data' if operation in summary_operations else None)
 
     def list_secrets(self, search_text: Optional[str] = None):
         self.login()
         self.print(self.b.my_secrets.list(search=search_text), ignore_silent=True)
 
-    def list_approvals(self):
+    def list_approvals(self, active_status=None, created_within_days=None, filter_text=None):
         self.login()
         approvals = []
-        for approval in self.b.my_approvals.list():
+        try:
+            response = self.b.my_approvals.list(
+                active_status=active_status, created_within_days=created_within_days, filter_text=filter_text
+            )
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
+        for record in response:
+            approval = record.copy()
             approval.pop('resource', None)
             approval.pop('consumer', None)
             approval.pop('timeToApprove', None)
@@ -360,7 +440,7 @@ class BritiveCli:
 
         approvals = sorted(approvals, key=lambda x: x['createdAt'])
         approvals.reverse()
-        self.print(approvals, ignore_silent=True)
+        print_sdk_response(self, approvals)
 
     def list_requests(self):
         self.login()
@@ -624,7 +704,7 @@ class BritiveCli:
             build_kube_config(
                 profiles=profiles, config=self.config, username=self.b.my_access.whoami()['username'], cli=self
             )
-        except Exception as e:  # do NOT fail the CLI invocation because of this
+        except Exception as e:  # do NOT fail invocation because of this
             self.print(f'error auto-generating the Britive managed kube config file: {e!s}')
 
     def _get_app_type(self, application_id):
@@ -764,6 +844,7 @@ class BritiveCli:
         ticket_id,
         ticket_type,
         mode=None,
+        checkout_variable_values=None,
     ):
         try:
             self.login()
@@ -772,6 +853,20 @@ class BritiveCli:
                 profile_name=profile_name, environment_name=env_name, application_name=app_name
             )
 
+            variable_parameters = {}
+            if checkout_variable_values is not None:
+                access_type = 'PROGRAMMATIC' if programmatic else 'CONSOLE'
+                for active in self.b.my_access.list_checked_out_profiles():
+                    if (
+                        active.get('papId') == ids['profile_id']
+                        and active.get('environmentId') == ids['environment_id']
+                        and active.get('accessType') == access_type
+                        and active.get('checkedIn') is None
+                    ):
+                        raise click.ClickException(
+                            'This profile is already checked out; check it in before supplying checkout variables.'
+                        )
+                variable_parameters['checkout_variable_values'] = checkout_variable_values
             return self.b.my_access.checkout(
                 environment_id=ids['environment_id'],
                 include_credentials=True,
@@ -784,6 +879,7 @@ class BritiveCli:
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
                 wait_time=blocktime,
+                **variable_parameters,
             )
         except exceptions.ApprovalRequiredButNoJustificationProvided as e:
             if mode == 'awscredentialprocess':
@@ -811,6 +907,7 @@ class BritiveCli:
                         ticket_id,
                         ticket_type,
                         mode,
+                        checkout_variable_values=checkout_variable_values,
                     ),
                     'console-fallback': True,
                 }
@@ -868,14 +965,38 @@ class BritiveCli:
         real_profile_name = self.config.profile_aliases.get(profile.lower(), profile).lower()
         return real_profile_name.startswith(self.resource_profile_prefix)
 
-    def _resource_checkout(self, blocktime, justification, maxpolltime, profile, ticket_id, ticket_type):
+    def _resource_checkout(
+        self,
+        blocktime,
+        justification,
+        maxpolltime,
+        profile,
+        ticket_id,
+        ticket_type,
+        checkout_variable_values=None,
+        otp=None,
+    ):
         try:
             self.login()
             resource_name, profile_name = self._split_resource_profile_into_parts(profile=profile)
+            variable_parameters = {}
+            if checkout_variable_values is not None:
+                for active in self.b.my_resources.list_checked_out_profiles():
+                    if (
+                        (active.get('resourceName') or '').lower() == resource_name.lower()
+                        and (active.get('profileName') or '').lower() == profile_name[0].lower()
+                        and active.get('checkedInTime') is None
+                    ):
+                        raise click.ClickException(
+                            'This resource profile is already checked out; '
+                            'check it in before supplying checkout variables.'
+                        )
+                variable_parameters['checkout_variable_values'] = checkout_variable_values
             return self.b.my_resources.checkout_by_name(
                 include_credentials=True,
                 justification=justification,
                 max_wait_time=maxpolltime,
+                otp=otp,
                 profile_name=profile_name[0],
                 progress_func=self.checkout_callback_printer,  # callback will handle silent, isatty, etc.
                 resource_name=resource_name,
@@ -883,6 +1004,7 @@ class BritiveCli:
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
                 wait_time=blocktime,
+                **variable_parameters,
             )['credentials']
         except exceptions.ApprovalRequiredButNoJustificationProvided as e:
             raise click.ClickException('approval required and no justification provided.') from e
@@ -905,6 +1027,7 @@ class BritiveCli:
         ticket_id,
         ticket_type,
         verbose,
+        checkout_variable_values=None,
     ):
         # handle this special use case and quit
         if extend:
@@ -959,6 +1082,8 @@ class BritiveCli:
             'ticket_id': ticket_id,
             'ticket_type': ticket_type,
         }
+        if checkout_variable_values is not None:
+            params['checkout_variable_values'] = checkout_variable_values
 
         if not cached_credentials_found:
             if mode in self.cachable_modes:
@@ -1016,7 +1141,17 @@ class BritiveCli:
         ticket_id: Optional[str] = None,
         ticket_type: Optional[str] = None,
         profile_type: str = 'my-access',
+        checkout_variable_values: Optional[dict] = None,
     ):
+        if checkout_variable_values is not None:
+            if extend:
+                raise click.UsageError('--checkout-variable-values cannot be combined with --extend.')
+            if mode in self.cachable_modes:
+                raise click.UsageError('--checkout-variable-values cannot be used with credential-cache modes.')
+            click.echo(
+                'Checkout variables apply only to new checkouts; the SDK may reuse a session created concurrently.',
+                err=True,
+            )
         if self._profile_is_for_resource(profile=profile, profile_type=profile_type):
             app_type = 'Resources'
             k8s_processor = None
@@ -1028,9 +1163,11 @@ class BritiveCli:
                 profile=profile,
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
+                checkout_variable_values=checkout_variable_values,
+                otp=otp,
             )
         else:
-            app_type, console_fallback, credentials, k8s_processor = self._access_checkout(
+            result = self._access_checkout(
                 alias=alias,
                 blocktime=blocktime,
                 console=console,
@@ -1045,7 +1182,11 @@ class BritiveCli:
                 ticket_id=ticket_id,
                 ticket_type=ticket_type,
                 verbose=verbose,
+                checkout_variable_values=checkout_variable_values,
             )
+            if result is None:  # --extend has completed and has no credentials to print.
+                return
+            app_type, console_fallback, credentials, k8s_processor = result
 
         # do this down here, so we know that the profile is valid and a checkout was successful
         self._save_alias(alias=alias, profile=profile)
@@ -1127,7 +1268,7 @@ class BritiveCli:
 
         filename = file or filename_from_secret
         path = str(Path(filename).absolute())
-        with open(path, 'wb') as f:
+        with private_writer(path, binary=True) as f:
             f.write(content)
         self.print(f'wrote contents of secret file to {path}')
 
@@ -1449,7 +1590,7 @@ class BritiveCli:
 
         # let's do the right thing and clean up old ephemeral keys
         ssh_dir = Path(self.config.path).parent.absolute() / 'ssh'
-        ssh_dir.mkdir(exist_ok=True, parents=True)  # create the directory if it doesn't exist already
+        private_directory(ssh_dir)
         if key_source == 'ssh-agent':
             # cleanup any old ssh keys that were randomly generated
             now = int(time.time())
@@ -1461,9 +1602,9 @@ class BritiveCli:
 
             pem_file = ssh_dir / f'random-{uuid.uuid4().hex}-{now + 60}.pem'
         elif key_source == 'static':
-            # clean up the specific key if it exists, so we can create a new one
             pem_file = ssh_dir / f'{hostname}.{username}.pem'
-            pem_file.unlink(missing_ok=True)
+            if pem_file.parent != ssh_dir:
+                raise click.ClickException('Invalid SSH key filename.')
         else:
             raise ValueError(f'invalid --key-source value {key_source}')
 
@@ -1471,9 +1612,8 @@ class BritiveCli:
         # as the public key is just pushed to the ec2 instance
         # as a string in the ec2 instance connect api call (no file
         # reference)
-        with open(str(pem_file), 'w', encoding='utf-8') as f:
+        with private_writer(pem_file, mode=0o400) as f:
             f.write(key_pair['private'].decode())
-        os.chmod(pem_file, 0o400)
 
         # and if we are using ssh-agent we need to add the private key via ssh-add
         if key_source == 'ssh-agent':
@@ -1588,13 +1728,34 @@ class BritiveCli:
 
         webbrowser.get(using=browser).open(console_url)
 
-    def request_disposition(self, request_id, decision):
+    def get_request_details(self, request_id, approver=False, approver_group_id=None):
         self.login()
+        try:
+            if approver_group_id is not None:
+                response = self.b.my_requests.get_approver_group(
+                    request_id=request_id, approver_group_id=approver_group_id
+                )
+            elif approver:
+                response = self.b.my_approvals.get(request_id=request_id)
+            else:
+                response = self.b.my_requests.approval_request_status(request_id=request_id)
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
+        print_sdk_response(self, response)
 
-        if decision == 'approve':
-            self.b.my_approvals.approve_request(request_id=request_id)
-        if decision == 'reject':
-            self.b.my_approvals.reject_request(request_id=request_id)
+    def request_disposition(self, request_id, decision, comments='', kill_session=False):
+        self.login()
+        try:
+            if decision == 'approve':
+                self.b.my_approvals.approve_request(request_id=request_id, comments=comments)
+            elif decision == 'reject':
+                self.b.my_approvals.reject_request(request_id=request_id, comments=comments)
+            elif decision == 'revoke':
+                self.b.my_approvals.revoke_request(request_id=request_id, comments=comments, kill_session=kill_session)
+            else:
+                raise ValueError('Unsupported approval decision.')
+        except exceptions.BritiveException as error:
+            raise click.ClickException(str(error)) from error
 
     def clear_cached_aws_credentials(self, profile):
         # start with the profile name that was passed in from the command
@@ -1676,9 +1837,9 @@ class BritiveCli:
                     future_keys.append(new_key)
 
                     ssh_dir = Path(self.config.path).parent.absolute() / 'ssh'
-                    ssh_dir.mkdir(exist_ok=True, parents=True)  # create the directory if it doesn't exist already
+                    private_directory(ssh_dir)
                     key_file = ssh_dir / uuid.uuid4().hex
-                    with open(str(key_file), 'w', encoding='utf-8') as f:
+                    with private_writer(key_file) as f:
                         f.write('\n'.join(future_keys))
 
                     commands = [

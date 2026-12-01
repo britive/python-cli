@@ -10,14 +10,17 @@ from pybritive.commands.checkin import checkin as command_checkin
 from pybritive.commands.checkout import checkout as command_checkout
 from pybritive.commands.clear import clear as group_clear
 from pybritive.commands.configure import configure as group_configure
+from pybritive.commands.devices import devices as group_devices
 from pybritive.commands.login import login as command_login
 from pybritive.commands.logout import logout as command_logout
 from pybritive.commands.ls import ls as group_ls
+from pybritive.commands.managed_tags import managed_tags as group_managed_tags
 from pybritive.commands.request import request as group_request
 from pybritive.commands.secret import secret as group_secret
 from pybritive.commands.ssh import ssh as group_ssh
 from pybritive.commands.tokens import tokens as group_tokens
 from pybritive.commands.user import user as command_user
+from pybritive.helpers.private_files import check_startup_permissions
 from pybritive.options.britive_options import britive_options
 
 
@@ -33,8 +36,14 @@ def safe_cli():
         raise e from None
 
 
-# this is the "main" app - it really does nothing but print the overview/help section
-@click.group()
+class BritiveGroup(click.Group):
+    def main(self, *args, **kwargs):
+        # This also covers Click's eager help/version and completion paths.
+        check_startup_permissions()
+        return super().main(*args, **kwargs)
+
+
+@click.group(cls=BritiveGroup)
 @britive_options(names='version')
 def cli(version):
     """
@@ -57,6 +66,8 @@ cli.add_command(command_api)
 cli.add_command(group_ssh)
 cli.add_command(group_aws)
 cli.add_command(group_tokens)
+cli.add_command(group_devices)
+cli.add_command(group_managed_tags)
 
 
 if __name__ == '__main__':
