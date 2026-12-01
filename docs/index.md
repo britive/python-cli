@@ -31,7 +31,7 @@ pip install $(curl -s https://api.github.com/repos/britive/python-cli/releases/l
     | grep "browser_download_url.*.tar.gz" | cut -d : -f 2,3 | tr -d \")
 ```
 
-The end user is free to install the CLI into a virtual environment or in the global scope, so it is available
+The end user is free to install `pybritive` into a virtual environment or in the global scope, so it is available
 everywhere.
 
 If the `pybritive` executable is not found when attempting to invoke the program, you may need to add the location
@@ -188,7 +188,7 @@ number of formats.
 2. `example.britive-app.com`
 3. `https://example.britive-app.com`
 
-There are numerous ways to provide the CLI with the Britive tenant that should be used. The below list is the
+There are numerous ways to provide `pybritive` with the Britive tenant that should be used. The below list is the
 order of operations for determining the tenant.
 
 1. Value retrieved from CLI option/flag `--tenant/-t`
@@ -200,7 +200,7 @@ only 1 tenant configured use it
 
 ## Credential Selection Logic
 
-There are numerous ways to provide the CLI with the Britive credentials that should be used to authenticate to the
+There are numerous ways to provide `pybritive` with the Britive credentials that should be used to authenticate to the
 Britive tenant. The below list is the order of operations for determining the token to use.
 
 1. Workload federation provider token via option/flag `--federation-provider/-P`
@@ -208,7 +208,7 @@ Britive tenant. The below list is the order of operations for determining the to
 2. Value retrieved from CLI option/flag `--token/-T`
 3. Value retrieved from environment variable `BRITIVE_API_TOKEN`
 4. If none of the above are available an interactive login will be performed and temporary credentials will be stored
-locally for future use with the CLI
+locally for future use with `pybritive`
 
 ## `PROFILE` Parameter Construction (`checkout` and `checkin`)
 
@@ -395,7 +395,7 @@ In general the field format for `--federation-provider` is `provider-[something 
 
 ## Credential Stores
 
-`credential_backend` controls where the CLI saves Britive login credentials. The interactive `configure global` prompt
+`credential_backend` controls where `pybritive` saves Britive login credentials. The interactive `configure global` prompt
 keeps the saved backend when you press Enter, or selects `encrypted-file` if none is configured.
 Changing backends does not migrate or delete existing credentials. To end a session in the old store,
 run `pybritive logout` for that tenant before switching.
@@ -407,7 +407,7 @@ Credentials will be stored in a plaintext file located at `~/.britive/pybritive.
 ### Encrypted File (Default)
 
 The access token is encrypted in `~/.britive/pybritive.credentials.encrypted`. Supply a passphrase with
-`PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE` or `--passphrase/-p`. Without one, the CLI derives the key from
+`PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE` or `--passphrase/-p`. Without one, `pybritive` derives the key from
 user and host information. That information is not secret.
 
 ### OS keyring (opt-in)
@@ -436,8 +436,8 @@ This can be overwritten by specifying environment variable `PYBRITIVE_HOME_DIR`.
 choices to where the end user wants to persist the `.britive` directory. Note that `.britive` will still be created so
 do not specify that as part of the path.
 
-The CLI and both credential helpers check managed paths on startup. On POSIX, directories use `0700`, files use
-`0600`, and SSH private keys use `0400`. Use a home directory whose path other users cannot replace. On macOS the CLI
+`pybritive` and both credential helpers check managed paths on startup. On POSIX, directories use `0700`, files use
+`0600`, and SSH private keys use `0400`. Use a home directory whose path other users cannot replace. On macOS `pybritive`
 also removes extended ACLs on managed paths. On Windows it uses an owner-only ACL. A successful repair is reported
 on stderr. If a path has an unexpected owner or type, or its permissions cannot be repaired, the command exits before
 using credentials. Custom export destinations are checked when written.
@@ -456,7 +456,7 @@ Example:
 export PYBRITIVE_BROWSER="open -a /Applications/Firefox\ Developer\ Edition.app %s"
 ```
 
-Note that as of Britive release `2023.11.01` the CLI authentication flow will NOT prompt to login if the user is already
+Note that as of Britive release `2023.11.01` `pybritive` authentication flow will NOT prompt to login if the user is already
 authenticated in the browser. However, this is only true if the browser launched by `pybritive` is the same browser
 where the user is already authenticated.
 
@@ -471,10 +471,10 @@ Example:
 * Profile: Admin
 
 As we construct the checkout command it would generally be `AWS/Dev/Test/Admin` but since the environment has a `/`
-in it, we need to escape that to be `AWS/Dev\/Test/Admin` so the CLI can properly parse out the 3 required parts of the
+in it, we need to escape that to be `AWS/Dev\/Test/Admin` so `pybritive` can properly parse out the 3 required parts of the
 string.
 
-This holds true for names of secrets and any other free form text that may be submitted via the CLI. Ensure you are
+This holds true for names of secrets and any other free form text that may be submitted via `pybritive`. Ensure you are
 escaping all required characters based on the shell you are using.
 
 ## Checkout variables
@@ -698,13 +698,13 @@ Use `--silent` to suppress the notice on stderr.
 Temporary-token listing and metadata retrieval remain unavailable. `tokens list` and `tokens get` report that
 they are not yet implemented.
 
-## `api` Command - Use the Britive Python SDK via the CLI
+## `api` Command - Use the Britive Python SDK via `pybritive`
 
 As of v0.11.0 a new command called `api` has been introduced. This command exposes the full capability of the Britive
 Python SDK to users of the `pybritive` CLI.
 
 Documentation on each SDK method can be found inside the Python SDK itself and on Github
-(https://github.com/britive/python-sdk). The Python package `britive` is a dependency of the CLI
+(https://github.com/britive/python-sdk). The Python package `britive` is a dependency of `pybritive`
 already so the SDK is available without installing any extra packages.
 
 It is left up to the caller to provide the proper `method` and `parameters` based on the documentation
@@ -754,7 +754,7 @@ pybritive api secrets_manager.secrets.create --name test-file --vault-id <id> --
 * The `method` is the same pattern as what would be used when referencing an instance of the `Britive` class.
 * The `parameters` are dynamic based on the method being invoked. Review the documentation for the method in question to
 understand which parameters are expected and which are optional. Parameters with `_` in the name should be translated to
-`-` when referencing them via the CLI.
+`-` when referencing them via `pybritive`.
 
 ## `ssh` Command
 

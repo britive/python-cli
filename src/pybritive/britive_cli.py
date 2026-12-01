@@ -704,7 +704,7 @@ class BritiveCli:
             build_kube_config(
                 profiles=profiles, config=self.config, username=self.b.my_access.whoami()['username'], cli=self
             )
-        except Exception as e:  # do NOT fail the CLI invocation because of this
+        except Exception as e:  # do NOT fail invocation because of this
             self.print(f'error auto-generating the Britive managed kube config file: {e!s}')
 
     def _get_app_type(self, application_id):
