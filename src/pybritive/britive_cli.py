@@ -29,6 +29,7 @@ from .helpers.cache import Cache
 from .helpers.checkout_lock import CheckoutLock
 from .helpers.config import ConfigManager
 from .helpers.credentials import EncryptedFileCredentialManager, FileCredentialManager
+from .helpers.private_files import private_directory, private_writer
 from .helpers.sdk_output import print_sdk_response
 from .helpers.split import profile_split
 from .helpers.token_output import render_temp_token
@@ -1267,7 +1268,7 @@ class BritiveCli:
 
         filename = file or filename_from_secret
         path = str(Path(filename).absolute())
-        with open(path, 'wb') as f:
+        with private_writer(path, binary=True) as f:
             f.write(content)
         self.print(f'wrote contents of secret file to {path}')
 
@@ -1589,7 +1590,7 @@ class BritiveCli:
 
         # let's do the right thing and clean up old ephemeral keys
         ssh_dir = Path(self.config.path).parent.absolute() / 'ssh'
-        ssh_dir.mkdir(exist_ok=True, parents=True)  # create the directory if it doesn't exist already
+        private_directory(ssh_dir)
         if key_source == 'ssh-agent':
             # cleanup any old ssh keys that were randomly generated
             now = int(time.time())
@@ -1601,9 +1602,9 @@ class BritiveCli:
 
             pem_file = ssh_dir / f'random-{uuid.uuid4().hex}-{now + 60}.pem'
         elif key_source == 'static':
-            # clean up the specific key if it exists, so we can create a new one
             pem_file = ssh_dir / f'{hostname}.{username}.pem'
-            pem_file.unlink(missing_ok=True)
+            if pem_file.parent != ssh_dir:
+                raise click.ClickException('Invalid SSH key filename.')
         else:
             raise ValueError(f'invalid --key-source value {key_source}')
 
@@ -1611,9 +1612,8 @@ class BritiveCli:
         # as the public key is just pushed to the ec2 instance
         # as a string in the ec2 instance connect api call (no file
         # reference)
-        with open(str(pem_file), 'w', encoding='utf-8') as f:
+        with private_writer(pem_file, mode=0o400) as f:
             f.write(key_pair['private'].decode())
-        os.chmod(pem_file, 0o400)
 
         # and if we are using ssh-agent we need to add the private key via ssh-add
         if key_source == 'ssh-agent':
@@ -1837,9 +1837,9 @@ class BritiveCli:
                     future_keys.append(new_key)
 
                     ssh_dir = Path(self.config.path).parent.absolute() / 'ssh'
-                    ssh_dir.mkdir(exist_ok=True, parents=True)  # create the directory if it doesn't exist already
+                    private_directory(ssh_dir)
                     key_file = ssh_dir / uuid.uuid4().hex
-                    with open(str(key_file), 'w', encoding='utf-8') as f:
+                    with private_writer(key_file) as f:
                         f.write('\n'.join(future_keys))
 
                     commands = [

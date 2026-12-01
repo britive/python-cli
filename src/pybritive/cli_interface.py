@@ -20,6 +20,7 @@ from pybritive.commands.secret import secret as group_secret
 from pybritive.commands.ssh import ssh as group_ssh
 from pybritive.commands.tokens import tokens as group_tokens
 from pybritive.commands.user import user as command_user
+from pybritive.helpers.private_files import check_startup_permissions
 from pybritive.options.britive_options import britive_options
 
 
@@ -35,8 +36,14 @@ def safe_cli():
         raise e from None
 
 
-# this is the "main" app - it really does nothing but print the overview/help section
-@click.group()
+class BritiveGroup(click.Group):
+    def main(self, *args, **kwargs):
+        # This also covers Click's eager help/version and completion paths.
+        check_startup_permissions()
+        return super().main(*args, **kwargs)
+
+
+@click.group(cls=BritiveGroup)
 @britive_options(names='version')
 def cli(version):
     """

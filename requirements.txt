@@ -12,6 +12,7 @@ merge-args
 mkdocs-click
 mkdocs
 pyjwt
+pywin32; sys_platform == 'win32'
 pytest
 python-dateutil
 PyYAML

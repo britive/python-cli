@@ -30,6 +30,7 @@ dependencies = [
     "jmespath",
     "merge-args",
     "pyjwt",
+    "pywin32; sys_platform == 'win32'",
     "python-dateutil",
     "PyYAML",
     "requests>=2.33.0",

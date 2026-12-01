@@ -20,7 +20,9 @@ from britive.helpers.utils import (
 from dateutil import parser
 from requests.adapters import HTTPAdapter, Retry
 
+from .checkout_lock import CheckoutLock
 from .encryption import InvalidPassphraseException, StringEncryption
+from .private_files import ensure_file, prepare_storage, private_writer
 
 interactive_login_fields_to_pop = [
     'challengeParameters',
@@ -272,6 +274,8 @@ class CredentialManager:
 
 
 class FileCredentialManager(CredentialManager):
+    filename = 'pybritive.credentials'
+
     def __init__(
         self,
         tenant_name: str,
@@ -280,42 +284,36 @@ class FileCredentialManager(CredentialManager):
         federation_provider: Optional[str] = None,
         browser: str = os.getenv('PYBRITIVE_BROWSER'),
     ):
-        home = os.getenv('PYBRITIVE_HOME_DIR', str(Path.home()))
-        self.path = str(Path(home) / '.britive' / 'pybritive.credentials')
+        self.path = str(prepare_storage() / self.filename)
         super().__init__(tenant_name, tenant_alias, cli, federation_provider, browser)
 
     def load(self, full=False):
         path = Path(self.path)
-        if not path.is_file():  # credentials file does not yet exist, create it as an empty file
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text('', encoding='utf-8')
+        ensure_file(path)
 
         # open the file with configparser
         credentials = configparser.ConfigParser()
         credentials.optionxform = str  # maintain key case
-        credentials.read(str(path))
+        with path.open(encoding='utf-8') as stream:
+            credentials.read_file(stream)
         credentials = json.loads(json.dumps(credentials._sections))  # TODO this is messy but works for now
         if full:
             return credentials
         return credentials.get(self.alias, None)
 
     def save(self, credentials: dict):
-        full_credentials = self.load(full=True)
-        if credentials is None:
-            full_credentials.pop(self.alias, None)
-            self.credentials = None
-        else:
-            full_credentials[self.alias] = credentials
-            # effectively a deep copy
-            self.credentials = json.loads(json.dumps(credentials))
-
-        config = configparser.ConfigParser()
-        config.optionxform = str  # maintain key case
-        config.read_dict(full_credentials)
-
-        # write the new credentials file
-        with open(str(self.path), 'w', encoding='utf-8') as f:
-            config.write(f, space_around_delimiters=False)
+        with CheckoutLock.for_file(self.path):
+            full_credentials = self.load(full=True)
+            if credentials is None:
+                full_credentials.pop(self.alias, None)
+            else:
+                full_credentials[self.alias] = credentials
+            config = configparser.ConfigParser()
+            config.optionxform = str
+            config.read_dict(full_credentials)
+            with private_writer(self.path) as stream:
+                config.write(stream, space_around_delimiters=False)
+            self.credentials = credentials.copy() if credentials is not None else None
 
         jti = self.extract_field_from_jwt(token=(self.credentials or {}).get('accessToken'), verify=False, field='jti')
         self.cli.debug(f'credentials.py::FileCredentialManager::save - set credentials to jwt id {jti}')
@@ -324,7 +322,9 @@ class FileCredentialManager(CredentialManager):
         self.save(None)
 
 
-class EncryptedFileCredentialManager(CredentialManager):
+class EncryptedFileCredentialManager(FileCredentialManager):
+    filename = 'pybritive.credentials.encrypted'
+
     def __init__(
         self,
         tenant_name: str,
@@ -334,8 +334,6 @@ class EncryptedFileCredentialManager(CredentialManager):
         federation_provider: Optional[str] = None,
         browser: str = os.getenv('PYBRITIVE_BROWSER'),
     ):
-        home = os.getenv('PYBRITIVE_HOME_DIR', str(Path.home()))
-        self.path = str(Path(home) / '.britive' / 'pybritive.credentials.encrypted')
         self.passphrase = passphrase
         self.string_encryptor = StringEncryption(passphrase=self.passphrase)
         super().__init__(tenant_name, tenant_alias, cli, federation_provider, browser)
@@ -359,47 +357,11 @@ class EncryptedFileCredentialManager(CredentialManager):
     def encrypt(self, decrypted_access_token: str):
         return self.string_encryptor.encrypt(plaintext=decrypted_access_token)
 
-    def load(self, full=False):
-        path = Path(self.path)
-        if not path.is_file():  # credentials file does not yet exist, create it as an empty file
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text('', encoding='utf-8')
-
-        # open the file with configparser
-        credentials = configparser.ConfigParser()
-        credentials.optionxform = str  # maintain key case
-        credentials.read(self.path)
-        credentials = json.loads(json.dumps(credentials._sections))  # TODO this is messy but works for now
-
-        if full:
-            return credentials
-        return credentials.get(self.alias, None)
-
     def _get_token(self):
         # we should do a just-in-time decryption so unencrypted creds are not stored in memory
         return self.decrypt(self.credentials['accessToken'])
 
     def save(self, credentials: dict):
-        full_credentials = self.load(full=True)
-        if credentials is None:
-            full_credentials.pop(self.alias, None)
-            self.credentials = None
-        else:
-            credentials['accessToken'] = self.encrypt(credentials['accessToken'])
-            full_credentials[self.alias] = credentials
-            # effectively a deep copy
-            self.credentials = json.loads(json.dumps(credentials))
-
-        config = configparser.ConfigParser()
-        config.optionxform = str  # maintain key case
-        config.read_dict(full_credentials)
-
-        # write the new credentials file
-        with open(str(self.path), 'w', encoding='utf-8') as f:
-            config.write(f, space_around_delimiters=False)
-
-        jti = self.extract_field_from_jwt(token=(self.credentials or {}).get('accessToken'), verify=False, field='jti')
-        self.cli.debug(f'credentials.py::FileCredentialManager::save - set credentials to jwt id {jti}')
-
-    def delete(self):
-        self.save(None)
+        if credentials is not None:
+            credentials = {**credentials, 'accessToken': self.encrypt(credentials['accessToken'])}
+        super().save(credentials)

@@ -416,6 +416,12 @@ This can be overwritten by specifying environment variable `PYBRITIVE_HOME_DIR`.
 choices to where the end user wants to persist the `.britive` directory. Note that `.britive` will still be created so
 do not specify that as part of the path.
 
+The CLI and both credential helpers check managed paths on startup. On POSIX, directories use `0700`, files use
+`0600`, and SSH private keys use `0400`. Use a home directory whose path other users cannot replace. On macOS the CLI
+also removes extended ACLs on managed paths. On Windows it uses an owner-only ACL. A successful repair is reported
+on stderr. If a path has an unexpected owner or type, or its permissions cannot be repaired, the command exits before
+using credentials. Custom export destinations are checked when written.
+
 ## Browser
 
 By default, `pybritive` will use the OS defined default for any actions that have browser interaction(s).

@@ -1,62 +1,63 @@
 import hashlib
 import json
-import os
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
+from .checkout_lock import CheckoutLock
 from .encryption import InvalidPassphraseException, StringEncryption
+from .private_files import check_path, prepare_storage, private_writer
 
 
 class Cache:
     def __init__(self, passphrase: Optional[str] = None):
         self.passphrase = passphrase
         self.string_encryptor = StringEncryption(passphrase=self.passphrase)
-        home = os.getenv('PYBRITIVE_HOME_DIR', str(Path.home()))
-        self.base_path = str(Path(home) / '.britive')
+        self.base_path = str(prepare_storage())
         self.path = str(Path(self.base_path) / 'pybritive.cache')  # handle os specific separators properly
         self.cache = {}
-        self.default_key_values = {'profiles': [], 'awscredentialprocess': {}, 'kube-exec': {}, 'banners': {}}
+        if not check_path(self.path):
+            with CheckoutLock.for_file(self.path):
+                if not check_path(self.path):
+                    with private_writer(self.path) as stream:
+                        json.dump({'profiles': []}, stream)
         self.load()
 
     def load(self):
-        path = Path(self.path)
-        if not path.is_file():  # cache file does not yet exist, create it as an empty file
-            path.parent.mkdir(exist_ok=True, parents=True)
-            cache = {'profiles': []}
-            path.write_text(json.dumps(cache, indent=2, default=str), encoding='utf-8')
-
-        with open(str(self.path), encoding='utf-8') as f:
+        with open(self.path, encoding='utf-8') as f:
             try:
                 self.cache = json.loads(f.read())
             except json.decoder.JSONDecodeError:
                 self.cache = {}
 
-        self.cache = {**self.default_key_values, **self.cache}
+        self.cache = {'profiles': [], 'awscredentialprocess': {}, 'kube-exec': {}, 'banners': {}, **self.cache}
 
-    def write(self):
-        # write the new cache file
-        with open(str(self.path), 'w', encoding='utf-8') as f:
-            f.write(json.dumps(self.cache, indent=2, default=str))
+    @contextmanager
+    def _update(self):
+        with CheckoutLock.for_file(self.path):
+            self.load()
+            yield
+            with private_writer(self.path) as stream:
+                json.dump(self.cache, stream, indent=2, default=str)
 
     def get_profiles(self):
         return self.cache.get('profiles', [])
 
     def save_profiles(self, profiles: list):
-        self.cache['profiles'] += profiles
-        # dedup the list of profiles
-        self.cache['profiles'] = list(dict.fromkeys(self.cache['profiles']))
-        self.write()
+        with self._update():
+            self.cache['profiles'] = list(dict.fromkeys(self.cache['profiles'] + profiles))
 
     def clear(self):
         # write empty cache file
-        self.cache = self.default_key_values
-        self.write()
+        with self._update():
+            self.cache = {'profiles': [], 'awscredentialprocess': {}, 'kube-exec': {}, 'banners': {}}
 
     def clear_kubeconfig(self):
         # delete kube config if it exists
         kubeconfig = Path(self.base_path) / 'kube' / 'config'
-        kubeconfig.unlink(missing_ok=True)
+        with CheckoutLock.for_file(kubeconfig):
+            kubeconfig.unlink(missing_ok=True)
 
     def get_credentials(self, profile_name: str, mode: str = 'awscredentialprocess'):
         try:
@@ -69,12 +70,12 @@ class Cache:
 
     def save_credentials(self, profile_name: str, credentials: dict, mode: str = 'awscredentialprocess'):
         ciphertext = self.string_encryptor.encrypt(json.dumps(credentials, default=str))
-        self.cache[mode][profile_name.lower()] = ciphertext
-        self.write()
+        with self._update():
+            self.cache[mode][profile_name.lower()] = ciphertext
 
     def clear_credentials(self, profile_name: str, mode: str = 'awscredentialprocess'):
-        self.cache[mode].pop(profile_name.lower(), None)
-        self.write()
+        with self._update():
+            self.cache[mode].pop(profile_name.lower(), None)
 
     @staticmethod
     def hash_banner(banner: dict) -> str:
@@ -92,11 +93,10 @@ class Cache:
         # regardless of whether the cached record has expired yet
         # as we assume the caller knows what they are doing
 
-        cached_banner_data = self.cache.get('banners', {}).get(tenant, {})
-        cached_hash = cached_banner_data.get('hash', '')
         new_hash = hashlib.sha512(json.dumps(banner, default=str, sort_keys=True).encode('utf-8')).hexdigest()
-        self.cache['banners'][tenant] = {'hash': new_hash, 'expires': int(time.time()) + (5 * 60)}
-        self.write()
+        with self._update():
+            cached_hash = self.cache['banners'].get(tenant, {}).get('hash', '')
+            self.cache['banners'][tenant] = {'hash': new_hash, 'expires': int(time.time()) + (5 * 60)}
 
         # return True if the hashes have changed, False is they are equal
         return cached_hash != new_hash
