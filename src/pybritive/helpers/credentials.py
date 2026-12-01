@@ -345,9 +345,11 @@ class EncryptedFileCredentialManager(CredentialManager):
             return self.string_encryptor.decrypt(ciphertext=encrypted_access_token)
         except InvalidPassphraseException:
             try:
-                self.passphrase = str(uuid.getnode())
-                self.string_encryptor = StringEncryption(passphrase=self.passphrase)
-                return self.string_encryptor.decrypt(ciphertext=encrypted_access_token)
+                # Pre-2.3.0 credentials used the MAC address as the default passphrase.
+                # Drop this read-only fallback in a future major release; users with
+                # unmigrated sessions will need to log in again.
+                legacy = StringEncryption(passphrase=str(uuid.getnode()))
+                return legacy.decrypt(ciphertext=encrypted_access_token)
             except InvalidPassphraseException:
                 self.cli.print('invalid passphrase provided - wiping credentials and forcing a re-authentication.')
                 self.delete()

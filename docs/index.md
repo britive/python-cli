@@ -404,12 +404,9 @@ Credentials will be stored in a plaintext file located at `~/.britive/pybritive.
 
 ### Encrypted File (Default)
 
-Credentials will be stored in an encrypted file located at `~/.britive/pybritive.credentials.encrypted`.
-
-The user will be prompted for a passphrase to use to encrypt the file. The user can also pass in the passphrase
-via flag `--passphrase/-p` or via environment variable `PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE`. If no passphrase is
-provided `pybritive` will use an internally generated passphrase unique to the machine on which the application is
-running.
+The access token is encrypted in `~/.britive/pybritive.credentials.encrypted`. Supply a passphrase with
+`PYBRITIVE_ENCRYPTED_CREDENTIAL_PASSPHRASE` or `--passphrase/-p`. Without one, the CLI derives the key from
+user and host information. That information is not secret.
 
 ## Home Directory
 
