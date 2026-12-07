@@ -127,6 +127,27 @@ The name of the tenant used by default: [tenant].britive-app.com.
 
 _Allowed value:_ the name of a configured tenant alias, e.g. `[tenant-sigma]` would be `sigma`.
 
+#### `interactive_login`
+
+Controls when `pybritive` may open a browser to perform an interactive login (for example when the cached session has
+expired and `pybritive-aws-cred-process` or `pybritive-kube-exec` is invoked by another tool).
+
+* `auto` (default): only start a browser login when a person is at a terminal (the process has a controlling terminal
+  and is the foreground job, or a console is attached on Windows). If the previous browser login for the tenant timed
+  out in the last 10 minutes, fail immediately instead of opening another one. Concurrent invocations wait for a single
+  login instead of each opening a browser tab. An explicit `pybritive login` skips the 10 minute wait.
+* `always`: always allow a browser login (behaviour prior to this setting).
+* `never`: never start a browser login automatically. Only an explicit `pybritive login`, run from a terminal, opens
+  one. Useful on servers and shared hosts, together with federation providers for automation.
+
+When a login is refused, the command exits non-zero with a message asking the user to run `pybritive login` in a
+terminal. Environment variable `PYBRITIVE_INTERACTIVE_LOGIN` overrides this setting.
+
+> _NOTE:_ commands run over SSH without a terminal (`ssh host pybritive ...`) have no controlling terminal. Use
+> `ssh -t`, run `pybritive login` first, or set `PYBRITIVE_INTERACTIVE_LOGIN=always`.
+
+_Allowed value:_ `auto`, `always`, or `never`
+
 #### `output_format`
 
 Display output format.

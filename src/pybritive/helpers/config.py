@@ -11,6 +11,7 @@ from britive.helpers.utils import parse_tenant
 from pybritive.choices.backend import backend_choices
 from pybritive.choices.mode import mode_choices
 from pybritive.choices.output_format import output_format_choices
+from pybritive.helpers.login_guard import INTERACTIVE_LOGIN_MODES
 from pybritive.helpers.split import profile_split
 
 
@@ -45,6 +46,7 @@ global_fields = [
     'ca_bundle',
     'credential_backend',
     'default_tenant',
+    'interactive_login',
     'output_format',
     'my_access_retrieval_limit',
     'my_resources_retrieval_limit',
@@ -216,6 +218,11 @@ class ConfigManager:
         self.load()
         return self.config.get('global', {}).get('credential_backend', 'encrypted-file')
 
+    def interactive_login(self) -> Optional[str]:
+        self.load()
+        global_config = self.config.get('global', {})
+        return global_config.get('interactive_login', global_config.get('interactive-login'))
+
     def aws_default_checkout_mode(self):
         self.load()
         return self.config.get('aws', {}).get('default_checkout_mode', None)
@@ -273,6 +280,9 @@ class ConfigManager:
                 error = f'Invalid {section} field {field} value {value} provided. Invalid value choice.'
                 self.validation_error_messages.append(error)
             if field == 'credential_backend' and value not in backend_choices.choices:
+                error = f'Invalid {section} field {field} value {value} provided. Invalid value choice.'
+                self.validation_error_messages.append(error)
+            if field.replace('-', '_') == 'interactive_login' and value not in INTERACTIVE_LOGIN_MODES:
                 error = f'Invalid {section} field {field} value {value} provided. Invalid value choice.'
                 self.validation_error_messages.append(error)
             if field.replace('-', '_') == 'auto_refresh_profile_cache' and value not in ['true', 'false']:

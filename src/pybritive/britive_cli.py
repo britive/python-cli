@@ -138,6 +138,7 @@ class BritiveCli:
                 # attempt login and making an api call to ensure the credentials we have are valid
                 try:
                     self.set_credential_manager()
+                    self.credential_manager.explicit_login = explicit
                     token = self.credential_manager.get_token()
                     jti = self._extract_field_from_jwt(token=token, field='jti')
                     self.debug(f'got token jti of {jti} from credential manager')

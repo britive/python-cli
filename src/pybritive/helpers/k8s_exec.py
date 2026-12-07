@@ -76,22 +76,27 @@ def main():
             from_helper_console_script=True,
         )
         b.config.get_tenant()  # have to load the config here as that work is generally done elsewhere
-        b.checkout(
-            alias=None,
-            blocktime=None,
-            console=False,
-            justification=None,
-            mode='kube-exec',
-            maxpolltime=None,
-            profile=k8s_processor.profile,
-            passphrase=args['passphrase'],
-            force_renew=None,
-            aws_credentials_file=None,
-            gcloud_key_file=None,
-            verbose=None,
-            extend=False,
-            otp=None,
-        )
+        from click import ClickException  # lazy load
+
+        try:
+            b.checkout(
+                alias=None,
+                blocktime=None,
+                console=False,
+                justification=None,
+                mode='kube-exec',
+                maxpolltime=None,
+                profile=k8s_processor.profile,
+                passphrase=args['passphrase'],
+                force_renew=None,
+                aws_credentials_file=None,
+                gcloud_key_file=None,
+                verbose=None,
+                extend=False,
+                otp=None,
+            )
+        except ClickException as e:  # e.g. login guard refusing a browser login - print the reason, not a traceback
+            raise SystemExit(f'pybritive: {e.format_message()}') from e
         exit()
 
 

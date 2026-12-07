@@ -20,7 +20,17 @@ from britive.helpers.utils import (
 from dateutil import parser
 from requests.adapters import HTTPAdapter, Retry
 
+from .checkout_lock import CheckoutLock, CheckoutLockTimeout
 from .encryption import InvalidPassphraseException, StringEncryption
+from .login_guard import (
+    LOGIN_LOCK_TIMEOUT_SECONDS,
+    OUTCOME_SUCCESS,
+    OUTCOME_TIMEOUT,
+    InteractiveLoginNotAllowed,
+    LoginAttemptState,
+    check_interactive_login_allowed,
+    resolve_mode,
+)
 
 interactive_login_fields_to_pop = [
     'challengeParameters',
@@ -67,6 +77,8 @@ class CredentialManager:
         self.federation_provider = federation_provider
         self.browser = browser
         self.session = None
+        # True when the user ran `pybritive login` directly, which skips the failed-login cooldown
+        self.explicit_login = False
 
         # not sure if we really need 32 random bytes or if any random string would work, but it was carried forward from
         # the now deprecated node.js CLI, so it remains for the time being.
@@ -121,6 +133,7 @@ class CredentialManager:
         num_tries = 1
         while True:
             if num_tries > 60:
+                LoginAttemptState().record(tenant=self.tenant, outcome=OUTCOME_TIMEOUT)
                 raise InteractiveLoginTimeout
             response = self.retrieve_tokens()
 
@@ -150,6 +163,7 @@ class CredentialManager:
                     credentials.pop(field, None)
 
                 self.save(credentials)
+                LoginAttemptState().record(tenant=self.tenant, outcome=OUTCOME_SUCCESS)
                 self.cli.print(f'Authenticated to tenant {self.tenant} via interactive login.')
                 break
 
@@ -258,9 +272,39 @@ class CredentialManager:
             if self.federation_provider:
                 self.perform_federation_provider_authentication()
             else:
-                self.perform_interactive_login()
+                self.perform_guarded_interactive_login()
 
         return self._get_token()
+
+    def _check_interactive_login_allowed(self, mode: str):
+        try:
+            check_interactive_login_allowed(tenant=self.tenant, mode=mode, explicit=self.explicit_login)
+        except InteractiveLoginNotAllowed as e:
+            raise click.ClickException(str(e)) from e
+
+    def _credentials_unexpired(self) -> bool:
+        return bool(self.credentials) and int(time.time() * 1000) <= int(self.credentials.get('safeExpirationTime', 0))
+
+    def perform_guarded_interactive_login(self):
+        # only start a browser login when a person can complete it - see helpers/login_guard.py
+        mode = resolve_mode(self.cli.config.interactive_login())
+        self._check_interactive_login_allowed(mode)
+
+        # serialize interactive logins per tenant so parallel callers (e.g. terraform invoking credential_process
+        # many times at once) open a single browser tab, and the rest reuse its result
+        try:
+            with CheckoutLock(profile_key=self.tenant, mode='interactive-login', timeout=LOGIN_LOCK_TIMEOUT_SECONDS):
+                self.credentials = self.load() or {}
+                if self._credentials_unexpired():
+                    self.cli.debug('credentials.py::perform_guarded_interactive_login - another process logged in')
+                    return
+                # the process holding the lock before us may have timed out, so re-check the cooldown
+                self._check_interactive_login_allowed(mode)
+                self.perform_interactive_login()
+        except CheckoutLockTimeout as e:
+            raise click.ClickException(
+                f'Timed out waiting for another pybritive process to finish logging in to tenant {self.tenant}.'
+            ) from e
 
     def has_valid_credentials(self):
         if not self.credentials or self.credentials == {}:
